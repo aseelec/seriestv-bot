@@ -10,7 +10,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import BotCommand, Update
+from aiogram.types import BotCommand, BotCommandScopeChat, Update
 from fastapi import FastAPI, Request, Response
 
 from .config import Settings
@@ -47,6 +47,26 @@ async def _on_startup(state: AppState, dp: Dispatcher) -> None:
         )
     except TelegramAPIError as exc:
         log.warning("set_my_commands failed: %s", exc)
+
+    admin_commands = [
+        BotCommand(command="addseries", description="إضافة مسلسل جديد"),
+        BotCommand(command="listseries", description="عرض المسلسلات"),
+        BotCommand(command="addep", description="إضافة حلقة يدويًا"),
+        BotCommand(command="toggleseries", description="إظهار/إخفاء مسلسل"),
+        BotCommand(command="delseries", description="حذف مسلسل"),
+        BotCommand(command="setchannel", description="ربط قناة الحلقات"),
+        BotCommand(command="cleanup", description="حذف الحلقات المنتهية"),
+        BotCommand(command="stats", description="الإحصاءات"),
+        BotCommand(command="admin", description="أوامر الإدارة"),
+        BotCommand(command="id", description="معرفاتك"),
+    ]
+    for admin_id in settings.admin_ids:
+        try:
+            await state.bot.set_my_commands(
+                admin_commands, scope=BotCommandScopeChat(chat_id=admin_id)
+            )
+        except TelegramAPIError as exc:
+            log.warning("set admin commands failed for %s: %s", admin_id, exc)
 
     async def boot_cleanup() -> None:
         await asyncio.sleep(3)

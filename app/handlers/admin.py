@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus, ChatType
 from aiogram.exceptions import TelegramAPIError
-from aiogram.filters import BaseFilter, Command, CommandObject
+from aiogram.filters import BaseFilter, Command, CommandObject, CommandStart
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -394,5 +394,20 @@ def build_admin_router(state: AppState) -> Router:
                 f"«{html.escape(series['title'])}» ✅\nتنحذف تلقائيًا بعد {ttl} أيام.",
                 link_preview_options=NO_PREVIEW,
             )
+
+    @router.message(
+        F.chat.type == ChatType.PRIVATE, ~CommandStart(), ~Command("catalog")
+    )
+    async def admin_fallback(message: Message) -> None:
+        """Reply to unmatched admin messages so commands never fail silently."""
+        text = (message.text or "").strip()
+        if not text:
+            return
+        await message.answer(
+            "ما عرفت الأمر اللي كتبته. لإضافة مسلسل اكتب:\n"
+            "<code>/addseries اسم المسلسل | وصف اختياري</code>\n"
+            "أو اكتب /admin لعرض كل الأوامر.",
+            link_preview_options=NO_PREVIEW,
+        )
 
     return router
