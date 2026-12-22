@@ -1,0 +1,392 @@
+from __future__ import annotations
+
+import html
+import logging
+import time
+from datetime import datetime, timezone
+
+from aiogram import Bot, F, Router
+from aiogram.enums import ChatMemberStatus, ChatType
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import BaseFilter, Command, CommandObject
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    Message,
+)
+
+from ..scheduler import cleanup_expired
+from ..state import AppState
+from ..utils import clean_caption, extract_media
+
+log = logging.getLogger(__name__)
+NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
+
+
+class IsAdmin(BaseFilter):
+    def __init__(self, admin_ids: tuple[int, ...]) -> None:
+        self.admin_ids = set(admin_ids)
+
+    async def __call__(self, event_from_user) -> bool:
+        return bool(event_from_user and event_from_user.id in self.admin_ids)
+
+
+def build_admin_router(state: AppState) -> Router:
+    router = Router(name="admin")
+    router.message.filter(IsAdmin(state.settings.admin_ids))
+    router.callback_query.filter(IsAdmin(state.settings.admin_ids))
+
+    def admin_help() -> str:
+        return (
+            "<b>أوامر الإدارة</b>\n"
+            "<code>/addseries اسم المسلسل | وصف اختياري</code> — إضافة مسلسل\n"
+            "<code>/listseries</code> — عرض المسلسلات وأرقامها\n"
+            "<code>/toggleseries رقم</code> — إظهار/إخفاء مسلسل\n"
+            "<code>/delseries رقم</code> — حذف مسلسل\n"
+            "<code>/setchannel معرف القناة</code> — ربط قناة الحلقات (أو أرسل رسالة محوّلة من القناة)\n"
+            "<code>/addep رقم_المسلسل رقم_الحلقة [عنوان]</code> — إضافة حلقة يدويًا ثم أرسل الفيديو\n"
+            "<code>/cleanup</code> — حذف الحلقات المنتهية الآن\n"
+            "<code>/stats</code> — إحصاءات\n"
+            "<code>/id</code> — معرفك ومعرف المحادثة\n\n"
+            "رفع الحلقة في القناة: الكابشن <code>#s1e5</code> يسجّلها تلقائيًا للمسلسل 1 حلقة 5، "
+            "و<code>#s1</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
+        )
+
+    @router.message(Command("admin", "help"))
+    async def cmd_admin(message: Message) -> None:
+        await message.answer(admin_help(), link_preview_options=NO_PREVIEW)
+
+    @router.message(Command("id"))
+    async def cmd_id(message: Message) -> None:
+        lines = [
+            f"معرفك: <code>{message.from_user.id}</code>",
+            f"معرف المحادثة: <code>{message.chat.id}</code>",
+        ]
+        forward_chat = None
+        if message.forward_from_chat is not None:
+            forward_chat = message.forward_from_chat
+        elif message.reply_to_message and message.reply_to_message.forward_from_chat:
+            forward_chat = message.reply_to_message.forward_from_chat
+        if forward_chat is not None:
+            lines.append(
+                f"معرف القناة: <code>{forward_chat.id}</code> "
+                f"({html.escape(forward_chat.title or '')})"
+            )
+        await message.answer("\n".join(lines), link_preview_options=NO_PREVIEW)
+
+    @router.message(Command("addseries"))
+    async def cmd_addseries(message: Message, command: CommandObject) -> None:
+        raw = (command.args or "").strip()
+        if not raw:
+            await message.answer(
+                "الاستخدام: <code>/addseries اسم المسلسل | وصف اختياري</code>",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        if "|" in raw:
+            title, description = (part.strip() for part in raw.split("|", 1))
+        else:
+            title, description = raw, ""
+        if not title:
+            await message.answer("اسم المسلسل فارغ.", link_preview_options=NO_PREVIEW)
+            return
+        series_id = await state.db.create_series(title, description)
+        await message.answer(
+            f"تمت إضافة المسلسل <b>{html.escape(title)}</b> (ID: <code>{series_id}</code>)",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.message(Command("listseries"))
+    async def cmd_listseries(message: Message) -> None:
+        series = await state.db.list_series(active_only=False)
+        if not series:
+            await message.answer(
+                "ما في مسلسلات. أضف واحد بـ /addseries",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        lines = []
+        for item in series:
+            status = "مفعّل" if item["is_active"] else "مخفي"
+            lines.append(
+                f"<code>{item['id']}</code>. {html.escape(item['title'])} — "
+                f"{item['active_episodes']} حلقة متاحة ({status})"
+            )
+        await message.answer("\n".join(lines), link_preview_options=NO_PREVIEW)
+
+    @router.message(Command("toggleseries"))
+    async def cmd_toggleseries(message: Message, command: CommandObject) -> None:
+        raw = (command.args or "").strip()
+        if not raw.isdigit():
+            await message.answer(
+                "الاستخدام: <code>/toggleseries رقم_المسلسل</code>",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        series = await state.db.get_series(int(raw))
+        if not series:
+            await message.answer("ما في مسلسل بهذا الرقم.", link_preview_options=NO_PREVIEW)
+            return
+        new_active = not bool(series["is_active"])
+        await state.db.set_series_active(int(series["id"]), new_active)
+        await message.answer(
+            f"المسلسل <b>{html.escape(series['title'])}</b> صار "
+            f"{'مفعّل' if new_active else 'مخفي'}.",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.message(Command("delseries"))
+    async def cmd_delseries(message: Message, command: CommandObject) -> None:
+        raw = (command.args or "").strip()
+        if not raw.isdigit():
+            await message.answer(
+                "الاستخدام: <code>/delseries رقم_المسلسل</code>",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        series = await state.db.get_series(int(raw))
+        if not series:
+            await message.answer("ما في مسلسل بهذا الرقم.", link_preview_options=NO_PREVIEW)
+            return
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="نعم، احذف",
+                        callback_data=f"del_series_yes:{series['id']}",
+                    ),
+                    InlineKeyboardButton(text="إلغاء", callback_data="del_series_no"),
+                ]
+            ]
+        )
+        await message.answer(
+            f"حذف مسلسل «{html.escape(series['title'])}» وكل بيانات حلقاته من البوت؟ "
+            "(ملفات الحلقات في القناة تبقى كما هي)",
+            reply_markup=keyboard,
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.callback_query(F.data.startswith("del_series_yes:"))
+    async def cb_del_series_yes(callback: CallbackQuery) -> None:
+        try:
+            series_id = int((callback.data or "").split(":", 1)[1])
+        except (IndexError, ValueError):
+            await callback.answer()
+            return
+        removed = await state.db.delete_series(series_id)
+        await callback.answer("تم الحذف" if removed else "غير موجود")
+        if isinstance(callback.message, Message):
+            await callback.message.edit_text(
+                "تم حذف المسلسل." if removed else "المسلسل غير موجود.",
+                link_preview_options=NO_PREVIEW,
+            )
+
+    @router.callback_query(F.data == "del_series_no")
+    async def cb_del_series_no(callback: CallbackQuery) -> None:
+        await callback.answer("أُلغي")
+        if isinstance(callback.message, Message):
+            await callback.message.edit_text("تم الإلغاء.", link_preview_options=NO_PREVIEW)
+
+    async def apply_channel(message: Message, target: str) -> None:
+        target = target.strip()
+        try:
+            chat = await state.bot.get_chat(
+                int(target) if target.lstrip("-").isdigit() else target
+            )
+        except (TelegramAPIError, ValueError) as exc:
+            await message.answer(
+                f"ما قدرت أصل للقناة: <code>{html.escape(str(exc))}</code>\n"
+                "تأكد إن البوت مشرف في القناة وإن المعرف صحيح.",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        if chat.type != ChatType.CHANNEL:
+            await message.answer("هذا ليس قناة تيليجرام.", link_preview_options=NO_PREVIEW)
+            return
+
+        await state.db.set_setting("channel_id", str(chat.id))
+        note = ""
+        try:
+            me = await state.bot.get_me()
+            member = await state.bot.get_chat_member(chat.id, me.id)
+            if member.status not in (
+                ChatMemberStatus.ADMINISTRATOR,
+                ChatMemberStatus.CREATOR,
+            ):
+                note = (
+                    "\n⚠️ البوت ليس مشرفًا في القناة. أضفه مشرفًا (مع صلاحية حذف الرسائل) "
+                    "ليستلم منشورات القناة ويحذف الحلقات القديمة."
+                )
+        except TelegramAPIError:
+            note = "\n⚠️ ما قدرت أتحقق من صلاحيات البوت في القناة."
+
+        await message.answer(
+            f"تم ربط القناة: <b>{html.escape(chat.title or str(chat.id))}</b> "
+            f"(<code>{chat.id}</code>){note}",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.message(Command("setchannel"))
+    async def cmd_setchannel(message: Message, command: CommandObject) -> None:
+        raw = (command.args or "").strip()
+        if not raw:
+            state.pending_channel[message.from_user.id] = time.monotonic()
+            await message.answer(
+                "أرسل الآن رسالة محوّلة (Forward) من القناة، أو اكتب:\n"
+                "<code>/setchannel -1001234567890</code>\n"
+                "أو <code>/setchannel @channelusername</code>",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        await apply_channel(message, raw)
+
+    @router.message(Command("addep"))
+    async def cmd_addep(message: Message, command: CommandObject) -> None:
+        parts = (command.args or "").split(maxsplit=2)
+        if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
+            await message.answer(
+                "الاستخدام: <code>/addep رقم_المسلسل رقم_الحلقة [عنوان]</code>\n"
+                "وبعدها أرسل الفيديو في نفس المحادثة.",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        series_id, episode_number = int(parts[0]), int(parts[1])
+        series = await state.db.get_series(series_id)
+        if not series:
+            await message.answer(
+                "ما في مسلسل بهذا الرقم. شوف /listseries",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        title = parts[2].strip() if len(parts) > 2 else ""
+        state.pending_add[message.from_user.id] = {
+            "series_id": series_id,
+            "episode_number": episode_number,
+            "title": title,
+        }
+        await message.answer(
+            f"أرسل الآن فيديو (أو ملف) الحلقة {episode_number} من "
+            f"«{html.escape(series['title'])}» في هذي المحادثة.",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.message(Command("cleanup"))
+    async def cmd_cleanup(message: Message) -> None:
+        result = await cleanup_expired(state)
+        await message.answer(
+            f"تم فحص الحلقات المنتهية: حذفت {result['deleted']} حلقة "
+            f"({result['removed_from_channel']} من القناة).",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.message(Command("stats"))
+    async def cmd_stats(message: Message) -> None:
+        local_now = datetime.now(state.settings.tz)
+        today_start = (
+            local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+            .astimezone(timezone.utc)
+            .replace(microsecond=0)
+            .isoformat()
+        )
+        stats = await state.db.stats(today_start)
+        await message.answer(
+            "<b>الإحصاءات</b>\n"
+            f"المستخدمون: {stats['users_total']} (اليوم {stats['users_today']})\n"
+            f"المسلسلات: {stats['series_total']} (مفعّل {stats['series_active']})\n"
+            f"الحلقات المتاحة: {stats['episodes_active']} "
+            f"(محذوفة {stats['episodes_deleted']})\n"
+            f"مرات الإرسال: {stats['deliveries_total']} (اليوم {stats['deliveries_today']})",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.message(F.video | F.document | F.animation | F.forward_from_chat)
+    async def admin_media_or_forward(message: Message, bot: Bot) -> None:
+        user_id = message.from_user.id if message.from_user else None
+        if user_id is None:
+            return
+
+        pending = state.pending_add.get(user_id)
+        if pending is not None:
+            state.pending_add.pop(user_id, None)
+            media = extract_media(message)
+            if media is None:
+                await message.answer(
+                    "الرسالة ما فيها فيديو أو ملف. أعد الأمر /addep ثم أرسل الفيديو.",
+                    link_preview_options=NO_PREVIEW,
+                )
+                return
+            media_type, file_id = media
+            series = await state.db.get_series(int(pending["series_id"]))
+            series_title = series["title"] if series else "؟"
+            ttl = state.settings.episode_ttl_days
+            episode = await state.db.add_episode(
+                series_id=int(pending["series_id"]),
+                episode_number=int(pending["episode_number"]),
+                title=str(pending.get("title") or clean_caption(message.caption)),
+                source_chat_id=message.chat.id,
+                source_message_id=message.message_id,
+                file_id=file_id,
+                media_type=media_type,
+                ttl_days=ttl,
+            )
+            await message.answer(
+                f"تمت إضافة الحلقة {episode['episode_number']} من "
+                f"«{html.escape(series_title)}» ✅\nتنحذف تلقائيًا بعد {ttl} أيام.",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+
+        # Link a channel from a forwarded post after /setchannel with no arguments.
+        if message.forward_from_chat is not None:
+            started = state.pending_channel.pop(user_id, None)
+            if started is not None and time.monotonic() - started < 900:
+                forward_chat = message.forward_from_chat
+                if forward_chat.type == ChatType.CHANNEL:
+                    await apply_channel(message, str(forward_chat.id))
+                    return
+
+    @router.callback_query(F.data.startswith("assign:"))
+    async def cb_assign(callback: CallbackQuery) -> None:
+        parts = (callback.data or "").split(":")
+        if len(parts) != 3:
+            await callback.answer()
+            return
+        try:
+            pending_id, series_id = int(parts[1]), int(parts[2])
+        except ValueError:
+            await callback.answer()
+            return
+
+        pending = await state.db.get_pending_media(pending_id)
+        if pending is None:
+            await callback.answer("انتهت صلاحية الرسالة", show_alert=True)
+            return
+        series = await state.db.get_series(series_id)
+        if series is None:
+            await callback.answer("المسلسل غير موجود", show_alert=True)
+            return
+
+        episode_number = await state.db.next_episode_number(series_id)
+        ttl = state.settings.episode_ttl_days
+        episode = await state.db.add_episode(
+            series_id=series_id,
+            episode_number=episode_number,
+            title=clean_caption(pending["caption"]),
+            source_chat_id=int(pending["chat_id"]),
+            source_message_id=int(pending["message_id"]),
+            file_id=pending["file_id"],
+            media_type=pending["media_type"],
+            ttl_days=ttl,
+        )
+        await state.db.delete_pending_media(pending_id)
+        await callback.answer("تمت الإضافة ✅")
+        if isinstance(callback.message, Message):
+            await callback.message.edit_text(
+                f"تمت إضافة الحلقة {episode['episode_number']} من "
+                f"«{html.escape(series['title'])}» ✅\nتنحذف تلقائيًا بعد {ttl} أيام.",
+                link_preview_options=NO_PREVIEW,
+            )
+
+    return router
