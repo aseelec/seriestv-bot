@@ -1,0 +1,100 @@
+name: Render check bot
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Render service, logs and Telegram bot
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.error, urllib.parse
+
+          API = "https://api.render.com/v1"
+          KEY = os.environ["RENDER_API_KEY"].strip()
+          TOKEN = os.environ["BOT_TOKEN"].strip()
+          SVC = "srv-dclfh4e1egvs73bnnk2g"
+
+          def req(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              r = urllib.request.Request(
+                  API + path,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": "Bearer " + KEY,
+                      "Accept": "application/json",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(r, timeout=60) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if raw.strip() else None)
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          st, svc = req("GET", f"/services/{SVC}")
+          sv = svc.get("service", svc) if isinstance(svc, dict) else {}
+          owner = sv.get("ownerId")
+          print("service read:", st, "| suspended:", sv.get("suspended"), "| url:", (sv.get("serviceDetails") or {}).get("url"))
+
+          st, dep = req("GET", f"/services/{SVC}/deploys?limit=3")
+          if st == 200:
+              arr = dep if isinstance(dep, list) else dep.get("deploys", dep)
+              for it in (arr or [])[:3]:
+                  d = it.get("deploy", it) if isinstance(it, dict) else {}
+                  print("deploy:", d.get("id"), d.get("status"), d.get("createdAt"), d.get("finishedAt"))
+
+          if owner:
+              q = urllib.parse.urlencode({
+                  "ownerId": owner,
+                  "resource": SVC,
+                  "direction": "backward",
+                  "limit": "100",
+              }, doseq=True)
+              st, logs = req("GET", f"/logs?{q}")
+              print("logs status:", st)
+              entries = []
+              if st == 200:
+                  arr = logs.get("logs") if isinstance(logs, dict) else logs
+                  for e in arr or []:
+                      if isinstance(e, dict):
+                          msg = e.get("message") or e.get("text") or json.dumps(e)[:300]
+                          ts = e.get("timestamp", "")
+                          entries.append(f"{ts} {msg}".strip())
+              for m in entries[:40]:
+                  print("LOG:", m[:300])
+              if len(entries) > 40:
+                  print("... more logs:", len(entries) - 40)
+
+          try:
+              with urllib.request.urlopen("https://seriestv-bot.onrender.com/healthz", timeout=30) as r:
+                  print("healthz status:", r.status, "body:", r.read().decode()[:200])
+          except Exception as e:
+              print("healthz failed:", type(e).__name__)
+
+          base = "https://api.telegram.org/bot" + TOKEN + "/"
+          try:
+              with urllib.request.urlopen(base + "getMe", timeout=30) as r:
+                  me = json.loads(r.read().decode())
+              result = me.get("result") or {}
+              print("getMe ok:", me.get("ok"), "| username:", result.get("username"), "| id:", result.get("id"))
+          except Exception as e:
+              print("getMe failed:", type(e).__name__)
+
+          try:
+              with urllib.request.urlopen(base + "getUpdates?timeout=0", timeout=30) as r:
+                  gu = json.loads(r.read().decode())
+              print("getUpdates ok:", gu.get("ok"), "| result count:", len(gu.get("result", [])))
+          except urllib.error.HTTPError as e:
+              body = e.read().decode()[:300]
+              print("getUpdates HTTP", e.code, body)
+          except Exception as e:
+              print("getUpdates failed:", type(e).__name__)
+          PY
