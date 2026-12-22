@@ -56,8 +56,7 @@ jobs:
                   "ownerId": owner,
                   "resource": SVC,
                   "direction": "backward",
-                  "limit": "200",
-                  "startTime": str(int(time.time()) - 1200),
+                  "limit": "100",
               }, doseq=True)
               st, logs = req("GET", f"/logs?{q}")
               print("logs status:", st)
@@ -71,9 +70,15 @@ jobs:
                           if not msg or msg.startswith("#") or '"labels"' in msg:
                               continue
                           entries.append(f"{ts} {msg}".strip())
-              for m in entries[-60:]:
-                  print("LOG:", m[:300])
               print("runtime log lines:", len(entries))
+              for m in entries:
+                  low = m.lower()
+                  if "started as" in low or "traceback" in low or "error" in low or "update id" in low or "start_polling" in low:
+                      print("KEY:", m[:300])
+              for m in entries[:15]:
+                  print("FIRST:", m[:200])
+              for m in entries[-15:]:
+                  print("LAST:", m[:200])
 
           try:
               with urllib.request.urlopen("https://seriestv-bot.onrender.com/healthz", timeout=30) as r:
