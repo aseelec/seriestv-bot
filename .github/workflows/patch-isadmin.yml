@@ -1,0 +1,46 @@
+name: Patch IsAdmin filter
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch app/handlers/admin.py
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/handlers/admin.py")
+          s = p.read_text(encoding="utf-8")
+          old = (
+              "    async def __call__(self, event_from_user) -> bool:\n"
+              "        return bool(event_from_user and event_from_user.id in self.admin_ids)\n"
+          )
+          new = (
+              "    async def __call__(self, *args, **kwargs) -> bool:\n"
+              "        user = kwargs.get(\"event_from_user\")\n"
+              "        if user is None:\n"
+              "            for arg in args:\n"
+              "                user = getattr(arg, \"from_user\", None)\n"
+              "                if user is not None:\n"
+              "                    break\n"
+              "        return bool(user is not None and getattr(user, \"id\", None) in self.admin_ids)\n"
+          )
+          if old not in s:
+              raise SystemExit("pattern not found in admin.py")
+          p.write_text(s.replace(old, new, 1), encoding="utf-8")
+          print("patched admin.py")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseelesportsclub@gmail.com"
+          git add app/handlers/admin.py
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Fix IsAdmin filter signature so admin handlers no longer crash"
+          git push
