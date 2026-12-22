@@ -56,7 +56,8 @@ jobs:
                   "ownerId": owner,
                   "resource": SVC,
                   "direction": "backward",
-                  "limit": "100",
+                  "limit": "200",
+                  "startTime": str(int(time.time()) - 1200),
               }, doseq=True)
               st, logs = req("GET", f"/logs?{q}")
               print("logs status:", st)
@@ -65,13 +66,14 @@ jobs:
                   arr = logs.get("logs") if isinstance(logs, dict) else logs
                   for e in arr or []:
                       if isinstance(e, dict):
-                          msg = e.get("message") or e.get("text") or json.dumps(e)[:300]
+                          msg = e.get("message") or e.get("text") or ""
                           ts = e.get("timestamp", "")
+                          if not msg or msg.startswith("#") or '"labels"' in msg:
+                              continue
                           entries.append(f"{ts} {msg}".strip())
-              for m in entries[:40]:
+              for m in entries[-60:]:
                   print("LOG:", m[:300])
-              if len(entries) > 40:
-                  print("... more logs:", len(entries) - 40)
+              print("runtime log lines:", len(entries))
 
           try:
               with urllib.request.urlopen("https://seriestv-bot.onrender.com/healthz", timeout=30) as r:
