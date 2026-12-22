@@ -1,8 +1,17 @@
 from __future__ import annotations
 
 import re
+from typing import Sequence, TypeVar
 
 SERIES_MARKER_RE = re.compile(r"#s(\d+)(?:e(\d+))?", re.IGNORECASE)
+
+T = TypeVar("T")
+
+
+def chunk(items: Sequence[T], size: int) -> list[list[T]]:
+    """Split items into rows of at most `size` (for inline keyboards laid out sideways)."""
+    size = max(1, size)
+    return [list(items[i : i + size]) for i in range(0, len(items), size)]
 
 
 def extract_media(message) -> tuple[str, str] | None:

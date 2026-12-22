@@ -56,6 +56,7 @@ class Settings:
     webhook_secret: str
     port: int
     log_level: str
+    database_url: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -80,6 +81,7 @@ class Settings:
             webhook_secret=os.getenv("WEBHOOK_SECRET", "").strip(),
             port=_env_int("PORT", 8000),
             log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO",
+            database_url=os.getenv("DATABASE_URL", "").strip(),
         )
 
     @property
