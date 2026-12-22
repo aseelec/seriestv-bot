@@ -1,0 +1,15 @@
+services:
+  bot:
+    build: .
+    container_name: seriestv-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/seriestv.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - seriestv_data:/data
+
+volumes:
+  seriestv_data:
