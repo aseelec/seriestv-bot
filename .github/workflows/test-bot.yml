@@ -1,0 +1,27 @@
+name: Test bot
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: "Chat id to send a test message to (optional)"
+        required: false
+        default: ""
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Telegram bot
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          if [ -n "${{ inputs.chat_id }}" ]; then
+            python scripts/test_bot.py --chat-id "${{ inputs.chat_id }}"
+          else
+            python scripts/test_bot.py
+          fi
