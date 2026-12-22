@@ -29,8 +29,14 @@ class IsAdmin(BaseFilter):
     def __init__(self, admin_ids: tuple[int, ...]) -> None:
         self.admin_ids = set(admin_ids)
 
-    async def __call__(self, event_from_user) -> bool:
-        return bool(event_from_user and event_from_user.id in self.admin_ids)
+    async def __call__(self, *args, **kwargs) -> bool:
+        user = kwargs.get("event_from_user")
+        if user is None:
+            for arg in args:
+                user = getattr(arg, "from_user", None)
+                if user is not None:
+                    break
+        return bool(user is not None and getattr(user, "id", None) in self.admin_ids)
 
 
 def build_admin_router(state: AppState) -> Router:
