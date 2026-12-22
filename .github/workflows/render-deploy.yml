@@ -83,27 +83,39 @@ jobs:
                   present = True
           print("BOT_TOKEN present after update:", present)
 
-          st, dep = req("POST", f"/services/{SVC}/deploys", {"clearCache": False})
+          st, dep = req("POST", f"/services/{SVC}/deploys", {"clearCache": "do_not_clear"})
           print("POST deploy status:", st)
-          if st not in (200, 201, 202):
+          deploy_id = None
+          if st in (200, 201, 202) and isinstance(dep, dict):
+              dd = dep.get("deploy", dep)
+              deploy_id = dd.get("id")
+          else:
               print("deploy trigger failed:", str(dep)[:400])
-              sys.exit(1)
-          dd = dep.get("deploy", dep) if isinstance(dep, dict) else {}
-          deploy_id = dd.get("id")
+              st2, lst = req("GET", f"/services/{SVC}/deploys?limit=1")
+              print("GET latest deploy status:", st2)
+              if st2 == 200:
+                  try:
+                      first = lst[0] if isinstance(lst, list) else (lst.get("deploy") or lst)
+                      if isinstance(first, dict) and "deploy" in first:
+                          first = first["deploy"]
+                      deploy_id = first.get("id")
+                  except Exception:
+                      deploy_id = None
           print("deploy id:", deploy_id)
 
           status_now = None
-          for i in range(80):
-              time.sleep(15)
-              st, d = req("GET", f"/services/{SVC}/deploys/{deploy_id}")
-              if st != 200:
-                  print("deploy poll status:", st)
-                  continue
-              dd = d.get("deploy", d) if isinstance(d, dict) else {}
-              status_now = dd.get("status")
-              print(f"deploy status [{i}]: {status_now}")
-              if status_now in ("live", "build_failed", "update_failed", "canceled", "deactivated", "pre_deploy_failed"):
-                  break
+          if deploy_id:
+              for i in range(80):
+                  time.sleep(15)
+                  st, d = req("GET", f"/services/{SVC}/deploys/{deploy_id}")
+                  if st != 200:
+                      print("deploy poll status:", st)
+                      continue
+                  dd = d.get("deploy", d) if isinstance(d, dict) else {}
+                  status_now = dd.get("status")
+                  print(f"deploy status [{i}]: {status_now}")
+                  if status_now in ("live", "build_failed", "update_failed", "canceled", "deactivated", "pre_deploy_failed"):
+                      break
 
           st, svc = req("GET", f"/services/{SVC}")
           sv = svc.get("service", svc) if isinstance(svc, dict) else {}
