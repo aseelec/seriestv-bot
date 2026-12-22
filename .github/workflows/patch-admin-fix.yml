@@ -1,0 +1,106 @@
+name: Patch admin command menu and fallback
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Apply patch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          admin_path = Path('app/handlers/admin.py')
+          admin = admin_path.read_text(encoding='utf-8')
+
+          old_imp = 'from aiogram.filters import BaseFilter, Command, CommandObject'
+          new_imp = 'from aiogram.filters import BaseFilter, Command, CommandObject, CommandStart'
+          assert old_imp in admin, 'import line not found'
+          admin = admin.replace(old_imp, new_imp, 1)
+
+          old_ret = '    return router'
+          assert admin.count(old_ret) == 1, 'return router count != 1'
+          fallback = '''    @router.message(
+        F.chat.type == ChatType.PRIVATE, ~CommandStart(), ~Command("catalog")
+    )
+    async def admin_fallback(message: Message) -> None:
+        """Reply to unmatched admin messages so commands never fail silently."""
+        text = (message.text or "").strip()
+        if not text:
+            return
+        await message.answer(
+            "ما عرفت الأمر اللي كتبته. لإضافة مسلسل اكتب:\n"
+            "<code>/addseries اسم المسلسل | وصف اختياري</code>\n"
+            "أو اكتب /admin لعرض كل الأوامر.",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    return router'''
+          admin = admin.replace(old_ret, fallback, 1)
+          admin_path.write_text(admin, encoding='utf-8')
+
+          main_path = Path('app/main.py')
+          main = main_path.read_text(encoding='utf-8')
+
+          old_t = 'from aiogram.types import BotCommand, Update'
+          new_t = 'from aiogram.types import BotCommand, BotCommandScopeChat, Update'
+          assert old_t in main, 'types import not found'
+          main = main.replace(old_t, new_t, 1)
+
+          old_blk = '''    except TelegramAPIError as exc:
+        log.warning("set_my_commands failed: %s", exc)
+
+    async def boot_cleanup() -> None:'''
+          assert old_blk in main, 'anchor block not found'
+          new_blk = '''    except TelegramAPIError as exc:
+        log.warning("set_my_commands failed: %s", exc)
+
+    admin_commands = [
+        BotCommand(command="addseries", description="إضافة مسلسل جديد"),
+        BotCommand(command="listseries", description="عرض المسلسلات"),
+        BotCommand(command="addep", description="إضافة حلقة يدويًا"),
+        BotCommand(command="toggleseries", description="إظهار/إخفاء مسلسل"),
+        BotCommand(command="delseries", description="حذف مسلسل"),
+        BotCommand(command="setchannel", description="ربط قناة الحلقات"),
+        BotCommand(command="cleanup", description="حذف الحلقات المنتهية"),
+        BotCommand(command="stats", description="الإحصاءات"),
+        BotCommand(command="admin", description="أوامر الإدارة"),
+        BotCommand(command="id", description="معرفاتك"),
+    ]
+    for admin_id in settings.admin_ids:
+        try:
+            await state.bot.set_my_commands(
+                admin_commands, scope=BotCommandScopeChat(chat_id=admin_id)
+            )
+        except TelegramAPIError as exc:
+            log.warning("set admin commands failed for %s: %s", admin_id, exc)
+
+    async def boot_cleanup() -> None:'''
+          main = main.replace(old_blk, new_blk, 1)
+          main_path.write_text(main, encoding='utf-8')
+          print('patch applied')
+          PY
+      - name: Compile and test
+        run: |
+          python -m compileall -q app tests scripts
+          python -m unittest discover -s tests -t . -v
+      - name: Commit and push
+        run: |
+          git config user.name aseelec
+          git config user.email aseelecsportsclub@gmail.com
+          git add app/handlers/admin.py app/main.py
+          git diff --cached --quiet && echo "no changes" && exit 0
+          git commit -m "Admin UX: per-admin command menu + reply hint for unmatched messages"
+          git push origin HEAD:main
