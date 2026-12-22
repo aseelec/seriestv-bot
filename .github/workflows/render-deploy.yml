@@ -1,0 +1,137 @@
+name: Render set BOT_TOKEN and deploy
+
+on:
+  workflow_dispatch:
+
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set BOT_TOKEN env var on Render and redeploy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.error
+
+          API = "https://api.render.com/v1"
+          KEY = os.environ["RENDER_API_KEY"].strip()
+          TOKEN = os.environ["BOT_TOKEN"].strip()
+          SVC = "srv-dclfh4e1egvs73bnnk2g"
+          assert KEY and TOKEN
+
+          def req(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              r = urllib.request.Request(
+                  API + path,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": "Bearer " + KEY,
+                      "Accept": "application/json",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(r, timeout=60) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if raw.strip() else None)
+              except urllib.error.HTTPError as e:
+                  raw = e.read().decode()
+                  return e.code, raw
+
+          st, data = req("GET", f"/services/{SVC}/env-vars")
+          print("GET env-vars status:", st)
+          if st != 200:
+              print("GET env-vars failed:", str(data)[:400])
+              sys.exit(1)
+
+          items = data if isinstance(data, list) else data.get("items", data)
+          pairs = []
+          for it in items or []:
+              if isinstance(it, dict) and "envVar" in it:
+                  it = it["envVar"]
+              if isinstance(it, dict) and "key" in it:
+                  pairs.append({"key": it["key"], "value": it.get("value", "")})
+          keys = sorted(p["key"] for p in pairs)
+          print("existing env keys:", ", ".join(keys))
+
+          if "BOT_TOKEN" in keys:
+              st, res = req("PUT", f"/services/{SVC}/env-vars/BOT_TOKEN", {"value": TOKEN})
+              print("PUT env-var BOT_TOKEN status:", st)
+              if st not in (200, 201, 202):
+                  print("PUT single failed:", str(res)[:400])
+                  sys.exit(1)
+          else:
+              merged = {p["key"]: p["value"] for p in pairs}
+              merged["BOT_TOKEN"] = TOKEN
+              body = [{"key": k, "value": v} for k, v in merged.items()]
+              st, res = req("PUT", f"/services/{SVC}/env-vars", body)
+              print("PUT env-vars (all) status:", st)
+              if st not in (200, 201, 202):
+                  print("PUT all failed:", str(res)[:400])
+                  sys.exit(1)
+
+          st, data = req("GET", f"/services/{SVC}/env-vars")
+          present = False
+          items = data if isinstance(data, list) else (data or {}).get("items", data or [])
+          for it in items or []:
+              if isinstance(it, dict) and "envVar" in it:
+                  it = it["envVar"]
+              if isinstance(it, dict) and it.get("key") == "BOT_TOKEN" and (it.get("value") or "").strip():
+                  present = True
+          print("BOT_TOKEN present after update:", present)
+
+          st, dep = req("POST", f"/services/{SVC}/deploys", {"clearCache": False})
+          print("POST deploy status:", st)
+          if st not in (200, 201, 202):
+              print("deploy trigger failed:", str(dep)[:400])
+              sys.exit(1)
+          dd = dep.get("deploy", dep) if isinstance(dep, dict) else {}
+          deploy_id = dd.get("id")
+          print("deploy id:", deploy_id)
+
+          status_now = None
+          for i in range(80):
+              time.sleep(15)
+              st, d = req("GET", f"/services/{SVC}/deploys/{deploy_id}")
+              if st != 200:
+                  print("deploy poll status:", st)
+                  continue
+              dd = d.get("deploy", d) if isinstance(d, dict) else {}
+              status_now = dd.get("status")
+              print(f"deploy status [{i}]: {status_now}")
+              if status_now in ("live", "build_failed", "update_failed", "canceled", "deactivated", "pre_deploy_failed"):
+                  break
+
+          st, svc = req("GET", f"/services/{SVC}")
+          sv = svc.get("service", svc) if isinstance(svc, dict) else {}
+          owner = sv.get("ownerId")
+          print("service suspended:", sv.get("suspended"), "| url:", (sv.get("serviceDetails") or {}).get("url"))
+
+          if owner:
+              st, logs = req("GET", f"/services/{SVC}/logs?ownerId={owner}&limit=60&direction=backward")
+              print("logs status:", st)
+              entries = []
+              if st == 200:
+                  if isinstance(logs, dict):
+                      logs = logs.get("logs") or logs.get("items") or logs.get("data") or []
+                  for e in logs or []:
+                      msg = e.get("message") if isinstance(e, dict) else str(e)
+                      if msg:
+                          entries.append(msg.strip())
+              for m in entries[-25:]:
+                  print("LOG:", m[:300])
+
+          for i in range(18):
+              try:
+                  with urllib.request.urlopen("https://seriestv-bot.onrender.com/healthz", timeout=30) as r:
+                      body = r.read().decode()[:200]
+                      print("healthz status:", r.status, "body:", body)
+                      break
+              except Exception as e:
+                  print("healthz attempt", i, "failed:", type(e).__name__)
+                  time.sleep(10)
+          print("FINAL deploy status:", status_now)
+          PY
