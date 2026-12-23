@@ -9,6 +9,9 @@ SERIES_MARKER_RE = re.compile(
     r"#\s*(?:s|س)\s*(\d+)(?:\s*(?:e|ep|ح)?\s*[-_:]?\s*(\d+))?",
     re.IGNORECASE,
 )
+QUALITY_RE = re.compile(r"(?<!\d)(480|720)\s*p?(?!\d)", re.IGNORECASE)
+DEFAULT_QUALITY = "720"
+KNOWN_QUALITIES = ("720", "480")
 
 T = TypeVar("T")
 
@@ -47,8 +50,36 @@ def parse_series_marker(caption: str | None) -> tuple[int | None, int | None]:
     return series_id, episode_number
 
 
+def parse_quality(caption: str | None) -> str:
+    """Read 720/480 from a caption (e.g. '480p', '#s2e59_480'); default 720."""
+    if not caption:
+        return DEFAULT_QUALITY
+    normalized = _normalize_caption(caption)
+    rest = SERIES_MARKER_RE.sub(" ", normalized)
+    match = QUALITY_RE.search(rest)
+    return match.group(1) if match else DEFAULT_QUALITY
+
+
+def normalize_quality(raw: str | None) -> str | None:
+    """Turn an admin argument like '480' or '480p' into '480'; None if invalid."""
+    if raw is None:
+        return None
+    text = _normalize_caption(str(raw)).strip().lower()
+    if not text:
+        return None
+    match = re.fullmatch(r"(480|720)\s*p?", text)
+    return match.group(1) if match else None
+
+
+def quality_sort_key(quality: str | None) -> tuple[int, str]:
+    value = str(quality or "")
+    order = KNOWN_QUALITIES.index(value) if value in KNOWN_QUALITIES else len(KNOWN_QUALITIES)
+    return order, value
+
+
 def clean_caption(caption: str | None) -> str:
     text = SERIES_MARKER_RE.sub("", _normalize_caption(caption or ""))
+    text = QUALITY_RE.sub("", text)
     text = " ".join(text.split())
     return text[:300]
 

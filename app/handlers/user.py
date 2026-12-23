@@ -42,30 +42,53 @@ def _series_keyboard(series: list[dict]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=chunk(buttons, 2))
 
 
+def _quality_screen(episode: dict, qualities: list[dict]) -> tuple[str, InlineKeyboardMarkup]:
+    """Quality picker shown only when an episode has more than one quality."""
+    title = html.escape(str(episode.get("series_title") or ""))
+    number = episode["episode_number"]
+    text = f"🎬 {title}\n\n📺 الحلقة {number} — اختر الجودة 👇"
+    quality_buttons = [
+        InlineKeyboardButton(text=str(item["quality"]), callback_data=f"q:{item['id']}")
+        for item in qualities
+    ]
+    rows = chunk(quality_buttons, 3)
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🔙 رجوع", callback_data=f"series:{episode['series_id']}"
+            ),
+            InlineKeyboardButton(text="🏠 الرئيسية", callback_data="menu"),
+        ]
+    )
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 async def _series_screen(
     state: AppState, user_id: int, series: dict
 ) -> tuple[str, InlineKeyboardMarkup]:
     """Build the series screen: title, episode buttons in rows of 4, and the
     notify + home buttons side by side."""
     series_id = int(series["id"])
-    episodes = await state.db.list_episodes(series_id)
+    choices = await state.db.list_episode_numbers(series_id)
     title = html.escape(series["title"])
     subscribed = await state.db.is_subscribed(user_id, series_id)
     notify_label = "🔔 تابع الجديد" if not subscribed else "🔕 إلغاء المتابعة"
 
     # نص شاشة اختيار الحلقة الذي وافق عليه همام — يُستخدم حرفياً.
     header = f"🎬 {title}\n\n📺 اختر الحلقة التي تريد مشاهدتها 👇"
-    if not episodes:
+    if not choices:
         text = header + "\n\n📭 ما في حلقات متاحة حالياً. تابعنا قريباً ✨"
         rows: list[list[InlineKeyboardButton]] = []
     else:
         text = header
         episode_buttons: list[InlineKeyboardButton] = []
-        for episode in episodes:
+        for choice in choices:
             # 4 أزرار في الصف الواحد (الحلقات المتاحة لا تتجاوز 4 عادةً)
-            label = f"▶️ الحلقة {episode['episode_number']}"
+            label = f"▶️ الحلقة {choice['episode_number']}"
             episode_buttons.append(
-                InlineKeyboardButton(text=label, callback_data=f"ep:{episode['id']}")
+                InlineKeyboardButton(
+                    text=label, callback_data=f"ep:{choice['episode']['id']}"
+                )
             )
         rows = chunk(episode_buttons, 4)
 
@@ -124,6 +147,41 @@ def build_user_router(state: AppState) -> Router:
             WELCOME_TEXT if welcome else "اختر مسلسل 👇",
             reply_markup=_series_keyboard(series),
         )
+
+    async def deliver_from_callback(callback: CallbackQuery, episode: dict) -> None:
+        if callback.from_user is None or not isinstance(callback.message, Message):
+            await callback.answer()
+            return
+        user_id = callback.from_user.id
+        key = (user_id, int(episode["id"]))
+        now = time.monotonic()
+        if now - state.recent_deliveries.get(key, -999.0) < 4.0:
+            await callback.answer("جاري الإرسال...")
+            return
+        state.recent_deliveries[key] = now
+        if len(state.recent_deliveries) > 5000:
+            state.recent_deliveries.clear()
+
+        await callback.answer()
+        result = await deliver_episode(state, user_id, episode)
+        if result.ok:
+            # نص رسالة ما بعد الحلقة الذي اختاره همام — حرفيًا في رسالة واحدة.
+            await callback.message.answer(
+                "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية",
+                link_preview_options=NO_PREVIEW,
+            )
+            # المستخدم راح يرجع بـ/start: امسح رسالة قائمة الحلقات (الأزرار).
+            await state.clear_list_message(user_id, callback.message.message_id)
+        elif result.reason in ("expired", "missing"):
+            await callback.message.answer(
+                "انتهت صلاحية هذي الحلقة أو انحذفت. اختر حلقة ثانية.",
+                link_preview_options=NO_PREVIEW,
+            )
+        else:
+            await callback.message.answer(
+                "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.",
+                link_preview_options=NO_PREVIEW,
+            )
 
     @router.message(CommandStart())
     async def cmd_start(message: Message) -> None:
@@ -216,15 +274,40 @@ def build_user_router(state: AppState) -> Router:
             await callback.answer()
             return
 
-        user_id = callback.from_user.id
-        now = time.monotonic()
-        key = (user_id, episode_id)
-        if now - state.recent_deliveries.get(key, -999.0) < 4.0:
-            await callback.answer("جاري الإرسال...")
+        episode = await state.db.get_episode(episode_id)
+        if (
+            episode is None
+            or episode["deleted_at"] is not None
+            or not episode.get("series_active", 1)
+        ):
+            await callback.answer("الحلقة غير متاحة", show_alert=True)
             return
-        state.recent_deliveries[key] = now
-        if len(state.recent_deliveries) > 5000:
-            state.recent_deliveries.clear()
+
+        qualities = await state.db.list_active_qualities(
+            int(episode["series_id"]), int(episode["episode_number"])
+        )
+        if not qualities:
+            await callback.answer("الحلقة غير متاحة", show_alert=True)
+            return
+
+        if len(qualities) > 1:
+            await callback.answer()
+            text, keyboard = _quality_screen(episode, qualities)
+            await _show_list_screen(state, callback, text, keyboard)
+            return
+
+        await deliver_from_callback(callback, qualities[0])
+
+    @router.callback_query(F.data.startswith("q:"))
+    async def cb_quality(callback: CallbackQuery) -> None:
+        if not isinstance(callback.message, Message) or callback.from_user is None:
+            await callback.answer()
+            return
+        try:
+            episode_id = int((callback.data or "").split(":", 1)[1])
+        except (IndexError, ValueError):
+            await callback.answer()
+            return
 
         episode = await state.db.get_episode(episode_id)
         if (
@@ -235,25 +318,6 @@ def build_user_router(state: AppState) -> Router:
             await callback.answer("الحلقة غير متاحة", show_alert=True)
             return
 
-        await callback.answer()
-        result = await deliver_episode(state, user_id, episode)
-        if result.ok:
-            # نص رسالة ما بعد الحلقة الذي اختاره همام — حرفيًا في رسالة واحدة.
-            await callback.message.answer(
-                "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية",
-                link_preview_options=NO_PREVIEW,
-            )
-            # المستخدم راح يرجع بـ/start: امسح رسالة قائمة الحلقات (الأزرار).
-            await state.clear_list_message(user_id, callback.message.message_id)
-        elif result.reason in ("expired", "missing"):
-            await callback.message.answer(
-                "انتهت صلاحية هذي الحلقة أو انحذفت. اختر حلقة ثانية.",
-                link_preview_options=NO_PREVIEW,
-            )
-        else:
-            await callback.message.answer(
-                "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.",
-                link_preview_options=NO_PREVIEW,
-            )
+        await deliver_from_callback(callback, episode)
 
     return router

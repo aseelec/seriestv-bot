@@ -12,7 +12,7 @@ from aiogram.types import (
 )
 
 from ..state import AppState
-from ..utils import chunk, clean_caption, extract_media, parse_series_marker
+from ..utils import chunk, clean_caption, extract_media, parse_quality, parse_series_marker
 
 log = logging.getLogger(__name__)
 
@@ -88,12 +88,17 @@ def build_channel_router(state: AppState) -> Router:
                 )
                 return
 
+            quality = parse_quality(caption)
             if episode_number is None:
                 episode_number = await state.db.next_episode_number(series_id)
+            existed_before = bool(
+                await state.db.list_active_qualities(series_id, episode_number)
+            )
             ttl = state.settings.episode_ttl_days
             episode = await state.db.add_episode(
                 series_id=series_id,
                 episode_number=episode_number,
+                quality=quality,
                 title=clean_caption(caption),
                 source_chat_id=message.chat.id,
                 source_message_id=message.message_id,
@@ -105,10 +110,10 @@ def build_channel_router(state: AppState) -> Router:
                 "" if series["is_active"] else " (المسلسل مخفي: ما انبعت إشعار للمشتركين)"
             )
             await state.notify_admins(
-                f"تمت إضافة الحلقة {episode['episode_number']} لمسلسل "
+                f"تمت إضافة الحلقة {episode['episode_number']} بجودة {quality}p لمسلسل "
                 f"«{html.escape(series['title'])}» (ID <code>{series['id']}</code>) ✅{hidden_note}"
             )
-            if series["is_active"]:
+            if series["is_active"] and not existed_before:
                 state.track_task(notify_subscribers(series, episode))
             return
 

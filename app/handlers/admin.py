@@ -19,7 +19,7 @@ from aiogram.types import (
 
 from ..scheduler import cleanup_expired
 from ..state import AppState
-from ..utils import clean_caption, extract_media
+from ..utils import DEFAULT_QUALITY, clean_caption, extract_media, normalize_quality
 
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
@@ -29,17 +29,18 @@ def admin_help_text() -> str:
     return (
         "<b>أوامر الإدارة</b>\n"
         "<code>/addseries اسم المسلسل | وصف اختياري</code> — إضافة مسلسل\n"
-        "<code>/listseries</code> — عرض المسلسلات وأرقامها\n"
+        "<code>/listseries</code> — عرض المسلسلات وأرقامها وجوداتها\n"
         "<code>/toggleseries رقم</code> — إظهار/إخفاء مسلسل\n"
         "<code>/delseries رقم</code> — حذف مسلسل\n"
         "<code>/setchannel معرف القناة</code> — ربط قناة الحلقات (أو أرسل رسالة محوّلة من القناة)\n"
-        "<code>/addep رقم_المسلسل رقم_الحلقة [عنوان]</code> — إضافة حلقة يدويًا ثم أرسل الفيديو\n"
-        "<code>/delepe رقم_المسلسل رقم_الحلقة</code> — حذف حلقة من القاعدة ومسح رسالتها من القناة\n"
+        "<code>/addep رقم_المسلسل رقم_الحلقة [720|480] [عنوان]</code> — إضافة حلقة يدويًا بجودة اختيارية (الافتراضي 720) ثم أرسل الفيديو\n"
+        "<code>/delepe رقم_المسلسل رقم_الحلقة [720|480]</code> — حذف حلقة (أو جودة واحدة منها) من القاعدة ومسح رسالتها من القناة\n"
         "<code>/cleanup</code> — حذف الحلقات المنتهية الآن\n"
         "<code>/stats</code> — إحصاءات\n"
         "<code>/id</code> — معرفك ومعرف المحادثة\n\n"
-        "رفع الحلقة في القناة: الكابشن <code>#s1e5</code> يسجّلها تلقائيًا للمسلسل 1 حلقة 5، "
-        "و<code>#s1</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
+        "رفع الحلقة في القناة: الكابشن <code>#s2e59</code> يسجّلها تلقائيًا للمسلسل 2 حلقة 59 بجودة 720 افتراضيًا. "
+        "لتحديد الجودة أضف <code>480p</code> أو <code>720p</code> في الكابشن (مثلًا <code>#s2e59 480p</code> أو <code>#s2e59_480</code>). "
+        "و<code>#s2</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
     )
 
 
@@ -118,9 +119,11 @@ def build_admin_router(state: AppState) -> Router:
         lines = []
         for item in series:
             status = "مفعّل" if item["is_active"] else "مخفي"
+            qualities = await state.db.series_qualities(int(item["id"]))
+            qualities_text = "، ".join(f"{q}p" for q in qualities) if qualities else "—"
             lines.append(
                 f"<code>{item['id']}</code>. {html.escape(item['title'])} — "
-                f"{item['active_episodes']} حلقة متاحة ({status})"
+                f"{item['active_episodes']} حلقة متاحة، الجودات: {qualities_text} ({status})"
             )
         await message.answer("\n".join(lines), link_preview_options=NO_PREVIEW)
 
@@ -255,8 +258,8 @@ def build_admin_router(state: AppState) -> Router:
         parts = (command.args or "").split(maxsplit=2)
         if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
             await message.answer(
-                "الاستخدام: <code>/addep رقم_المسلسل رقم_الحلقة [عنوان]</code>\n"
-                "وبعدها أرسل الفيديو في نفس المحادثة.",
+                "الاستخدام: <code>/addep رقم_المسلسل رقم_الحلقة [720|480] [عنوان]</code>\n"
+                "وبعدها أرسل الفيديو في نفس المحادثة. الجودة الافتراضية 720.",
                 link_preview_options=NO_PREVIEW,
             )
             return
@@ -268,14 +271,25 @@ def build_admin_router(state: AppState) -> Router:
                 link_preview_options=NO_PREVIEW,
             )
             return
-        title = parts[2].strip() if len(parts) > 2 else ""
+        quality = DEFAULT_QUALITY
+        title = ""
+        if len(parts) > 2:
+            rest = parts[2].strip()
+            first, _, tail = rest.partition(" ")
+            parsed = normalize_quality(first)
+            if parsed is not None:
+                quality = parsed
+                title = tail.strip()
+            else:
+                title = rest
         state.pending_add[message.from_user.id] = {
             "series_id": series_id,
             "episode_number": episode_number,
+            "quality": quality,
             "title": title,
         }
         await message.answer(
-            f"أرسل الآن فيديو (أو ملف) الحلقة {episode_number} من "
+            f"أرسل الآن فيديو (أو ملف) الحلقة {episode_number} بجودة {quality}p من "
             f"«{html.escape(series['title'])}» في هذي المحادثة.",
             link_preview_options=NO_PREVIEW,
         )
@@ -283,13 +297,23 @@ def build_admin_router(state: AppState) -> Router:
     @router.message(Command("delepe"))
     async def cmd_delepe(message: Message, command: CommandObject) -> None:
         parts = (command.args or "").split()
-        if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        if len(parts) not in (2, 3) or not parts[0].isdigit() or not parts[1].isdigit():
             await message.answer(
-                "الاستخدام: <code>/delepe رقم_المسلسل رقم_الحلقة</code>",
+                "الاستخدام: <code>/delepe رقم_المسلسل رقم_الحلقة [720|480]</code>\n"
+                "بدون جودة يحذف الحلقة بكل جوداتها.",
                 link_preview_options=NO_PREVIEW,
             )
             return
         series_id, episode_number = int(parts[0]), int(parts[1])
+        quality: str | None = None
+        if len(parts) == 3:
+            quality = normalize_quality(parts[2])
+            if quality is None:
+                await message.answer(
+                    "الجودة لازم تكون 720 أو 480. مثال: <code>/delepe 2 59 480</code>",
+                    link_preview_options=NO_PREVIEW,
+                )
+                return
         series = await state.db.get_series(series_id)
         if not series:
             await message.answer(
@@ -297,39 +321,56 @@ def build_admin_router(state: AppState) -> Router:
                 link_preview_options=NO_PREVIEW,
             )
             return
-        episode = await state.db.get_episode_by_number(series_id, episode_number)
-        if episode is None:
+        episodes = await state.db.episodes_by_number(series_id, episode_number, quality)
+        if not episodes:
+            quality_note = f" بجودة {quality}p" if quality else ""
             await message.answer(
-                f"ما في حلقة رقم {episode_number} في «{html.escape(series['title'])}».",
+                f"ما في حلقة رقم {episode_number}{quality_note} في «{html.escape(series['title'])}».",
                 link_preview_options=NO_PREVIEW,
             )
             return
 
-        removed_from_channel = False
-        try:
-            await state.bot.delete_message(
-                chat_id=int(episode["source_chat_id"]),
-                message_id=int(episode["source_message_id"]),
-            )
-            removed_from_channel = True
-        except TelegramAPIError as exc:
-            log.info(
-                "could not delete episode message %s in %s: %s",
-                episode["source_message_id"],
-                episode["source_chat_id"],
-                exc,
-            )
+        deleted_rows = 0
+        total_deliveries = 0
+        removed_from_channel = 0
+        for episode in episodes:
+            try:
+                await state.bot.delete_message(
+                    chat_id=int(episode["source_chat_id"]),
+                    message_id=int(episode["source_message_id"]),
+                )
+                removed_from_channel += 1
+            except TelegramAPIError as exc:
+                log.info(
+                    "could not delete episode message %s in %s: %s",
+                    episode["source_message_id"],
+                    episode["source_chat_id"],
+                    exc,
+                )
+            result = await state.db.delete_episode(int(episode["id"]))
+            deleted_rows += result["episodes"]
+            total_deliveries += result["deliveries"]
 
-        result = await state.db.delete_episode(int(episode["id"]))
-        channel_line = (
-            "رسالة القناة: انمسحت ✅"
-            if removed_from_channel
-            else "رسالة القناة: ما انمسحت (محذوفة أصلًا أو البوت ما عنده صلاحية الحذف)"
-        )
+        if quality:
+            header = (
+                f"تم حذف الحلقة {episode_number} بجودة {quality}p من "
+                f"«{html.escape(series['title'])}»."
+            )
+        else:
+            header = (
+                f"تم حذف الحلقة {episode_number} من «{html.escape(series['title'])}» "
+                f"({deleted_rows} جودة)."
+            )
+        if removed_from_channel == len(episodes):
+            channel_line = f"رسائل القناة: انمسحت ({removed_from_channel}/{len(episodes)}) ✅"
+        else:
+            channel_line = (
+                f"رسائل القناة: انمسح {removed_from_channel} من {len(episodes)} "
+                "(الباقي محذوف أصلًا أو البوت ما عنده صلاحية الحذف)"
+            )
         await message.answer(
-            f"تم حذف الحلقة {episode_number} من «{html.escape(series['title'])}».\n"
-            f"{channel_line}\n"
-            f"من القاعدة: {result['episodes']} حلقة، تسليمات محذوفة: {result['deliveries']}.",
+            f"{header}\n{channel_line}\n"
+            f"من القاعدة: {deleted_rows} صف، تسليمات محذوفة: {total_deliveries}.",
             link_preview_options=NO_PREVIEW,
         )
 
@@ -387,10 +428,12 @@ def build_admin_router(state: AppState) -> Router:
                 )
                 return
             series_title = series["title"]
+            quality = str(pending.get("quality") or DEFAULT_QUALITY)
             ttl = state.settings.episode_ttl_days
             episode = await state.db.add_episode(
                 series_id=int(pending["series_id"]),
                 episode_number=int(pending["episode_number"]),
+                quality=quality,
                 title=str(pending.get("title") or clean_caption(message.caption)),
                 source_chat_id=message.chat.id,
                 source_message_id=message.message_id,
@@ -399,7 +442,7 @@ def build_admin_router(state: AppState) -> Router:
                 ttl_days=ttl,
             )
             await message.answer(
-                f"تمت إضافة الحلقة {episode['episode_number']} من "
+                f"تمت إضافة الحلقة {episode['episode_number']} بجودة {quality}p من "
                 f"«{html.escape(series_title)}» ✅\nتنحذف تلقائيًا بعد {ttl} أيام.",
                 link_preview_options=NO_PREVIEW,
             )
@@ -445,6 +488,7 @@ def build_admin_router(state: AppState) -> Router:
         episode = await state.db.add_episode(
             series_id=series_id,
             episode_number=episode_number,
+            quality=DEFAULT_QUALITY,
             title=clean_caption(pending["caption"]),
             source_chat_id=int(pending["chat_id"]),
             source_message_id=int(pending["message_id"]),
@@ -456,7 +500,7 @@ def build_admin_router(state: AppState) -> Router:
         await callback.answer("تمت الإضافة ✅")
         if isinstance(callback.message, Message):
             await callback.message.edit_text(
-                f"تمت إضافة الحلقة {episode['episode_number']} من "
+                f"تمت إضافة الحلقة {episode['episode_number']} بجودة {DEFAULT_QUALITY}p من "
                 f"«{html.escape(series['title'])}» ✅\nتنحذف تلقائيًا بعد {ttl} أيام.",
                 link_preview_options=NO_PREVIEW,
             )
