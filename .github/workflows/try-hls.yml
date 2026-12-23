@@ -1,0 +1,25 @@
+name: Try HLS
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+        type: string
+
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test variants
+        env:
+          U: ${{ inputs.url }}
+        run: |
+          UA='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
+          echo '--- plain'; curl -s -o /dev/null -w '%{http_code} %{size_download}\n' -A "$UA" "$U"
+          echo '--- no UA'; curl -s -o /dev/null -w '%{http_code} %{size_download}\n' "$U"
+          echo '--- UA + referer qamardrama'; curl -s -o /dev/null -w '%{http_code} %{size_download}\n' -A "$UA" -e 'https://e.qamardrama.cc/' "$U"
+          echo '--- UA + referer vidoba'; curl -s -o /dev/null -w '%{http_code} %{size_download}\n' -A "$UA" -e 'https://vidoba.org/' "$U"
+          echo '--- UA + origin vidoba'; curl -s -o /dev/null -w '%{http_code} %{size_download}\n' -A "$UA" -H 'Origin: https://vidoba.org' "$U"
+          echo '--- body sample'; curl -s -A "$UA" "$U" | head -c 400; echo
+          echo '--- headers'; curl -s -D - -o /dev/null -A "$UA" "$U" | head -20
