@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ SERIES_ID = int(os.environ.get("SERIES_ID", "2"))
 EPISODE_NUMBER = int(os.environ.get("EPISODE_NUMBER", "59"))
 QUALITY = int(os.environ.get("QUALITY", "720"))
 OUT = Path(os.environ.get("OUT_PATH", "/tmp/tg_ep/channel_720.mp4"))
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
 
 async def find_file_id():
@@ -37,18 +39,74 @@ async def find_file_id():
         d = dict(r)
         if d.get("file_id"):
             return d["file_id"], d.get("source_message_id")
-    raise SystemExit("no file_id found for quality %s" % QUALITY)
+    raise SystemExit("no file_id found")
+
+
+def upload_temp_sh() -> str | None:
+    print("uploading to temp.sh ...")
+    r = subprocess.run(
+        ["curl", "-s", "-A", UA, "--max-time", "1800", "-F", f"file=@{OUT}", "https://temp.sh/upload"],
+        capture_output=True, text=True,
+    )
+    out = (r.stdout or "").strip()
+    print("temp.sh:", out[:400], r.stderr[-200:])
+    for tok in out.split():
+        if tok.startswith("https://"):
+            return tok
+    return None
+
+
+def upload_0x0() -> str | None:
+    print("uploading to 0x0.st ...")
+    r = subprocess.run(
+        ["curl", "-s", "-A", UA, "--max-time", "1800", "-F", f"file=@{OUT}", "https://0x0.st"],
+        capture_output=True, text=True,
+    )
+    out = (r.stdout or "").strip()
+    print("0x0.st:", out[:400], r.stderr[-200:])
+    if out.startswith("http"):
+        return out.splitlines()[0].strip()
+    return None
+
+
+def upload_fileio() -> str | None:
+    print("uploading to file.io ...")
+    r = subprocess.run(
+        ["curl", "-s", "-A", UA, "--max-time", "1800", "-F", f"file=@{OUT}", "https://file.io"],
+        capture_output=True, text=True,
+    )
+    out = (r.stdout or "").strip()
+    print("file.io:", out[:600])
+    try:
+        j = json.loads(out)
+        return j.get("link")
+    except Exception:
+        return None
+
+
+def upload_litterbox_curl() -> str | None:
+    print("uploading to litterbox (curl)...")
+    r = subprocess.run(
+        [
+            "curl", "-s", "-A", UA, "--max-time", "1800",
+            "-F", "reqtype=fileupload", "-F", "time=72h",
+            "-F", f"fileToUpload=@{OUT}",
+            "https://litterbox.catbox.moe/resources/internals/api.php",
+        ],
+        capture_output=True, text=True,
+    )
+    out = (r.stdout or "").strip()
+    print("litterbox:", out[:300])
+    if out.startswith("http"):
+        return out
+    return None
 
 
 def main():
     file_id, source_msg = asyncio.run(find_file_id())
     print("file_id prefix:", file_id[:40], "source_message_id:", source_msg)
-    r = requests.get(
-        f"{LOCAL}/bot{TOKEN}/getFile",
-        params={"file_id": file_id},
-        timeout=900,
-    )
-    print("getFile", r.status_code, r.text[:600])
+    r = requests.get(f"{LOCAL}/bot{TOKEN}/getFile", params={"file_id": file_id}, timeout=900)
+    print("getFile", r.status_code, r.text[:400])
     j = r.json()
     if not j.get("ok"):
         raise SystemExit("getFile failed")
@@ -62,43 +120,19 @@ def main():
         subprocess.run(["docker", "cp", "tba:" + fp, str(OUT)], check=True)
     print("copied", OUT, OUT.stat().st_size)
     pr = subprocess.run(
-        [
-            "ffprobe", "-v", "error",
-            "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration",
-            "-of", "json", str(OUT),
-        ],
+        ["ffprobe", "-v", "error", "-show_entries",
+         "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", str(OUT)],
         capture_output=True, text=True,
     )
-    print("probe:", pr.stdout[:1200], pr.stderr[:300])
+    print("probe:", pr.stdout[:800])
     url = None
-    try:
-        print("uploading to litterbox...")
-        with open(OUT, "rb") as f:
-            resp = requests.post(
-                "https://litterbox.catbox.moe/resources/internals/api.php",
-                data={"reqtype": "fileupload", "time": "72h"},
-                files={"fileToUpload": ("hob59_720.mp4", f)},
-                timeout=3600,
-            )
-        print("litterbox", resp.status_code, resp.text[:300])
-        if resp.status_code == 200 and resp.text.strip().startswith("http"):
-            url = resp.text.strip()
-    except Exception as e:
-        print("litterbox error", e)
-    if not url:
+    for fn in (upload_temp_sh, upload_0x0, upload_fileio, upload_litterbox_curl):
         try:
-            print("uploading to bashupload...")
-            resp = subprocess.run(
-                ["curl", "-s", "-T", str(OUT), "https://bashupload.com/hob59_720.mp4"],
-                capture_output=True, text=True, timeout=3600,
-            )
-            print(resp.stdout[-600:], resp.stderr[-300:])
-            for line in resp.stdout.split():
-                if line.startswith("https://") and "bashupload" in line:
-                    url = line
-                    break
+            url = fn()
         except Exception as e:
-            print("bashupload error", e)
+            print("upload error", fn.__name__, e)
+        if url:
+            break
     print("DOWNLOAD_URL=", url)
     if not url:
         raise SystemExit("no upload host worked")
