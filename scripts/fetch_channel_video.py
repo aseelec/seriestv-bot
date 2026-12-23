@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import asyncio
-import json
 import os
 import shutil
 import subprocess
@@ -54,18 +53,13 @@ def main():
     if not j.get("ok"):
         raise SystemExit("getFile failed")
     fp = j["result"]["file_path"]
-    p = Path(fp)
-    if not p.exists():
-        for base in ("/var/lib/telegram-bot-api", "/tmp/tg_ep", "/tmp"):
-            cand = Path(base) / fp.lstrip("/")
-            if cand.exists():
-                p = cand
-                break
-    print("source path", p, "exists", p.exists())
-    if not p.exists():
-        raise SystemExit("file not on disk: " + fp)
+    if not fp.startswith("/"):
+        fp = "/var/lib/telegram-bot-api/" + fp
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(p, OUT)
+    if Path(fp).exists():
+        shutil.copyfile(fp, OUT)
+    else:
+        subprocess.run(["docker", "cp", "tba:" + fp, str(OUT)], check=True)
     print("copied", OUT, OUT.stat().st_size)
     pr = subprocess.run(
         [
