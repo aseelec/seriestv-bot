@@ -1,0 +1,133 @@
+name: Patch episode thumbnails
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply thumbnail feature patch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+
+          def edit(path, pairs):
+              p = Path(path)
+              s = p.read_text(encoding="utf-8")
+              for old, new in pairs:
+                  if old not in s:
+                      raise SystemExit(f"pattern not found in {path}: {old[:60]!r}")
+                  s = s.replace(old, new, 1)
+              p.write_text(s, encoding="utf-8")
+              print("patched", path)
+
+
+          edit("app/state.py", [(
+              '    pending_channel: dict[int, float] = field(default_factory=dict)\n',
+              '    pending_channel: dict[int, float] = field(default_factory=dict)\n    pending_thumb: dict[int, dict[str, Any]] = field(default_factory=dict)\n',
+          )])
+
+
+          db_pairs = [
+              (
+                  "    file_id TEXT,\n    media_type TEXT NOT NULL DEFAULT 'video',",
+                  "    file_id TEXT,\n    thumbnail TEXT,\n    media_type TEXT NOT NULL DEFAULT 'video',",
+              ),
+              (
+                  '    "ALTER TABLE episodes DROP CONSTRAINT IF EXISTS episodes_series_id_episode_number_key",\n)',
+                  '    "ALTER TABLE episodes DROP CONSTRAINT IF EXISTS episodes_series_id_episode_number_key",\n    "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS thumbnail TEXT",\n)',
+              ),
+              (
+                  '        if "quality" in columns:\n            return\n        await self._conn.execute("PRAGMA foreign_keys=OFF")',
+                  '        if "thumbnail" not in columns:\n            await self._conn.execute("ALTER TABLE episodes ADD COLUMN thumbnail TEXT")\n            await self._conn.commit()\n        if "quality" in columns:\n            return\n        await self._conn.execute("PRAGMA foreign_keys=OFF")',
+              ),
+              (
+                  "        ttl_days: int,\n        quality: str = DEFAULT_QUALITY,\n    ) -> dict:",
+                  "        ttl_days: int,\n        quality: str = DEFAULT_QUALITY,\n        thumbnail: str | None = None,\n    ) -> dict:",
+              ),
+              (
+                  '                "INSERT INTO episodes (series_id, episode_number, quality, title, source_chat_id, "\n                "source_message_id, file_id, media_type, added_at, expires_at) "\n                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "\n                "ON CONFLICT(series_id, episode_number, quality) DO UPDATE SET "\n                "title = excluded.title, source_chat_id = excluded.source_chat_id, "\n                "source_message_id = excluded.source_message_id, file_id = excluded.file_id, "\n                "media_type = excluded.media_type, added_at = excluded.added_at, "\n                "expires_at = excluded.expires_at, deleted_at = NULL, deleted_from_channel = 0",',
+                  '                "INSERT INTO episodes (series_id, episode_number, quality, title, source_chat_id, "\n                "source_message_id, file_id, thumbnail, media_type, added_at, expires_at) "\n                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "\n                "ON CONFLICT(series_id, episode_number, quality) DO UPDATE SET "\n                "title = excluded.title, source_chat_id = excluded.source_chat_id, "\n                "source_message_id = excluded.source_message_id, file_id = excluded.file_id, "\n                "thumbnail = COALESCE(excluded.thumbnail, episodes.thumbnail), "\n                "media_type = excluded.media_type, added_at = excluded.added_at, "\n                "expires_at = excluded.expires_at, deleted_at = NULL, deleted_from_channel = 0",',
+              ),
+              (
+                  '                    file_id,\n                    media_type,\n                    to_iso(now),',
+                  '                    file_id,\n                    thumbnail,\n                    media_type,\n                    to_iso(now),',
+              ),
+              (
+                  '        return {"episodes": int(episodes or 0), "deliveries": int(deliveries or 0)}\n',
+                  '        return {"episodes": int(episodes or 0), "deliveries": int(deliveries or 0)}\n\n    async def set_episode_thumbnail(self, episode_id: int, thumbnail: str) -> bool:\n        """Set or replace the custom cover photo (file_id) of one episode."""\n        async with self._write_lock:\n            changed = await self._run(\n                "UPDATE episodes SET thumbnail = ? WHERE id = ?",\n                (thumbnail, episode_id),\n            )\n        return changed > 0\n',
+              ),
+          ]
+          edit("app/db.py", db_pairs)
+
+
+          edit("app/delivery.py", [
+              (
+                  '    else:\n        await state.bot.send_video(chat_id=user_id, video=file_id, caption=caption)\n    return True',
+                  '    else:\n        kwargs: dict = {"chat_id": user_id, "video": file_id, "caption": caption}\n        if episode.get("thumbnail"):\n            kwargs["thumbnail"] = episode["thumbnail"]\n        await state.bot.send_video(**kwargs)\n    return True',
+              ),
+              (
+                  '    caption = episode_caption(int(episode["episode_number"]))\n\n    try:\n        await state.bot.copy_message(',
+                  '    caption = episode_caption(int(episode["episode_number"]))\n\n    # Custom cover photo from the admin: send by file_id with that thumbnail.\n    thumbnail = episode.get("thumbnail")\n    video_file_id = episode.get("file_id")\n    if (\n        thumbnail\n        and video_file_id\n        and str(episode.get("media_type") or "video") == "video"\n    ):\n        try:\n            await state.bot.send_video(\n                chat_id=user_id,\n                video=video_file_id,\n                caption=caption,\n                thumbnail=thumbnail,\n            )\n            await state.db.record_delivery(user_id, int(episode["id"]))\n            return DeliveryResult(True, "sent")\n        except TelegramAPIError as exc:\n            log.warning(\n                "send_video with thumbnail failed user=%s episode=%s: %s",\n                user_id,\n                episode["id"],\n                exc,\n            )\n\n    try:\n        await state.bot.copy_message(',
+              ),
+          ])
+
+
+          edit("app/handlers/admin.py", [
+              (
+                  '                file_id=file_id,\n                media_type=media_type,\n                ttl_days=ttl,\n            )\n            await message.answer(\n                f"تمت إضافة الحلقة {episode[\'episode_number\']} بجودة {quality}p من "\n                f"«{html.escape(series_title)}» ✅\\nتنحذف تلقائيًا بعد {ttl} أيام.",\n                link_preview_options=NO_PREVIEW,\n            )\n            return',
+                  '                file_id=file_id,\n                thumbnail=str(pending.get("thumbnail") or "") or None,\n                media_type=media_type,\n                ttl_days=ttl,\n            )\n            await message.answer(\n                f"تمت إضافة الحلقة {episode[\'episode_number\']} بجودة {quality}p من "\n                f"«{html.escape(series_title)}» ✅\\nتنحذف تلقائيًا بعد {ttl} أيام.",\n                link_preview_options=NO_PREVIEW,\n            )\n            if message.from_user is not None:\n                state.pending_thumb[message.from_user.id] = {\n                    "episode_id": int(episode["id"]),\n                    "series_id": int(episode["series_id"]),\n                    "episode_number": int(episode["episode_number"]),\n                    "quality": quality,\n                }\n                await message.answer(\n                    f"🖼️ أرسل صورة مصغّرة للحلقة {episode[\'episode_number\']} بجودة {quality}p الآن (أو /skip لتجاهلها).",\n                    link_preview_options=NO_PREVIEW,\n                )\n            return',
+              ),
+              (
+                  '        "(ولو مُعاد توجيهه) — يُسجَّل الحلقة 59 بجودة 1080. كرّر لكل جودة تحتاجها (1080 أو 720 أو 480).\\n"',
+                  '        "(ولو مُعاد توجيهه) — يُسجَّل الحلقة 59 بجودة 1080. كرّر لكل جودة تحتاجها (1080 أو 720 أو 480).\\n"\n        "بعد الفيديو أرسل صورة مصغّرة للحلقة (أو /skip) — تُحفظ الصورة وتظهر مع الحلقة للمستخدم.\\n"',
+              ),
+          ])
+
+
+          tags_pairs = [
+              (
+                  "from aiogram.filters import BaseFilter\n",
+                  "from aiogram.filters import BaseFilter, Command\n",
+              ),
+              (
+                  '        file_id: str,\n        media_type: str,\n    ) -> None:\n        existed_before',
+                  '        file_id: str,\n        media_type: str,\n        thumbnail: str | None = None,\n    ) -> None:\n        existed_before',
+              ),
+              (
+                  '            file_id=file_id,\n            media_type=media_type,\n            ttl_days=ttl,\n        )\n        hidden_note',
+                  '            file_id=file_id,\n            thumbnail=thumbnail,\n            media_type=media_type,\n            ttl_days=ttl,\n        )\n        hidden_note',
+              ),
+              (
+                  '        if series["is_active"] and not existed_before:\n            state.track_task(notify_subscribers(state, series, episode))\n',
+                  '        if series["is_active"] and not existed_before:\n            state.track_task(notify_subscribers(state, series, episode))\n        if message.from_user is not None:\n            state.pending_thumb[message.from_user.id] = {\n                "episode_id": int(episode["id"]),\n                "series_id": int(episode["series_id"]),\n                "episode_number": int(episode["episode_number"]),\n                "quality": quality,\n            }\n            await message.answer(\n                f"🖼️ أرسل صورة مصغّرة للحلقة {episode[\'episode_number\']} بجودة {quality}p الآن (أو /skip لتجاهلها).",\n                link_preview_options=NO_PREVIEW,\n            )\n',
+              ),
+              (
+                  '                quality,\n                title,\n                file_id,\n                media_type,\n            )',
+                  '                quality,\n                title,\n                file_id,\n                media_type,\n                thumbnail=str(pending.get("thumbnail") or "") or None,\n            )',
+              ),
+              (
+                  '    return router\n',
+                  '    @router.message(F.photo)\n    async def admin_photo(message: Message) -> None:\n        if message.from_user is None or not message.photo:\n            return\n        file_id = message.photo[-1].file_id\n        caption = message.caption or ""\n        series_id, episode_number = parse_series_marker(caption)\n        if series_id is not None and episode_number is not None:\n            state.pending_thumb.pop(message.from_user.id, None)\n            series = await state.db.get_series(series_id)\n            if series is None:\n                series_list = await state.db.list_series(active_only=False)\n                await message.answer(\n                    f"صورة بوسم <code>#s{series_id}e{episode_number}</code> لكن ما في مسلسل رقم "\n                    f"<b>{series_id}</b>.\\nالمسلسلات الموجودة حاليًا:\\n{_series_lines(series_list)}",\n                    link_preview_options=NO_PREVIEW,\n                )\n                return\n            quality = parse_quality(caption)\n            rows = await state.db.episodes_by_number(series_id, episode_number, quality)\n            live = [r for r in rows if r.get("deleted_at") is None]\n            if live:\n                for row in live:\n                    await state.db.set_episode_thumbnail(int(row["id"]), file_id)\n                await message.answer(\n                    f"✅ تم حفظ الصورة المصغّرة للحلقة {episode_number} بجودة {quality}p من "\n                    f"«{html.escape(str(series[\'title\']»)}».\\n",\n                    link_preview_options=NO_PREVIEW,\n                )\n            else:\n                state.pending_add[message.from_user.id] = {\n                    "series_id": series_id,\n                    "episode_number": episode_number,\n                    "quality": quality,\n                    "title": "",\n                    "thumbnail": file_id,\n                }\n                await message.answer(\n                    f"📷 حفظت الصورة المصغّرة — أرسل الآن فيديو الحلقة {episode_number} بجودة "\n                    f"{quality}p من «{html.escape(str(series[\'title\']»)}».\\n",\n                    link_preview_options=NO_PREVIEW,\n                )\n            return\n\n        pending_add = state.pending_add.get(message.from_user.id)\n        if pending_add is not None:\n            pending_add["thumbnail"] = file_id\n            await message.answer(\n                f"📷 حفظت الصورة المصغّرة — أرسل الآن فيديو الحلقة {pending_add[\'episode_number\']} بجودة "\n                f"{pending_add.get(\'quality\')}p.",\n                link_preview_options=NO_PREVIEW,\n            )\n            return\n\n        pending = state.pending_thumb.pop(message.from_user.id, None)\n        if pending is None:\n            await message.answer(\n                "أرسل الصورة مع وسم الحلقة في الكابشن (مثل <code>#s3e12 720</code>) لتُحفظ كصورة مصغّرة، "\n                "أو أرسلها بعد رفع الفيديو أول ما أطلبها.",\n                link_preview_options=NO_PREVIEW,\n            )\n            return\n        saved = await state.db.set_episode_thumbnail(int(pending["episode_id"]), file_id)\n        if saved:\n            await message.answer(\n                f"✅ تم حفظ الصورة المصغّرة للحلقة {pending[\'episode_number\']} بجودة {pending[\'quality\']}p.",\n                link_preview_options=NO_PREVIEW,\n            )\n        else:\n            await message.answer(\n                "ما لقيت الحلقة في القاعدة. أرسل الصورة مع الوسم في الكابشن.",\n                link_preview_options=NO_PREVIEW,\n            )\n\n    @router.message(Command("skip"))\n    async def skip_thumbnail(message: Message) -> None:\n        if message.from_user is None:\n            return\n        pending = state.pending_thumb.pop(message.from_user.id, None)\n        if pending is None:\n            await message.answer(\n                "ما في صورة مصغّرة مطلوبة الحين.", link_preview_options=NO_PREVIEW\n            )\n            return\n        await message.answer(\n            f"تمام — الحلقة {pending[\'episode_number\']} بجودة {pending[\'quality\']}p بدون صورة مصغّرة مخصصة.",\n            link_preview_options=NO_PREVIEW,\n        )\n\n    return router\n',
+              ),
+          ]
+          edit("app/handlers/admin_tags.py", tags_pairs)
+
+
+          Path("tests/test_thumbnail.py").write_text('''import unittest\nfrom datetime import timedelta\n\nfrom app.db import Database, to_iso, utcnow\nfrom app.delivery import deliver_episode\n\n\nclass G:\n    async def allow(self, r):\n        return True\n\n\nclass B:\n    def __init__(self):\n        self.calls = []\n\n    async def send_video(self, **kw):\n        self.calls.append(("send_video", kw))\n\n    async def copy_message(self, **kw):\n        self.calls.append(("copy_message", kw))\n\n\nclass D:\n    def __init__(self):\n        self.deliveries = []\n\n    async def record_delivery(self, u, e):\n        self.deliveries.append((u, e))\n\n    async def mark_episode_deleted(self, *a):\n        raise AssertionError("should not be called")\n\n\nclass S:\n    def __init__(self):\n        self.bot = B()\n        self.db = D()\n        self.gate = G()\n\n\nclass ThumbnailTest(unittest.IsolatedAsyncioTestCase):\n    async def test_thumbnail_stored_and_used_in_delivery(self):\n        db = Database(":memory:")\n        await db.connect()\n        sid = await db.create_series("سكرة الحب")\n        ep = await db.add_episode(\n            series_id=sid, episode_number=12, title="", source_chat_id=-1,\n            source_message_id=5, file_id="vid", media_type="video", ttl_days=7,\n            quality="720", thumbnail="thumb1",\n        )\n        self.assertEqual(ep["thumbnail"], "thumb1")\n        await db.set_episode_thumbnail(int(ep["id"]), "thumb2")\n        ep2 = await db.get_episode(int(ep["id"]))\n        self.assertEqual(ep2["thumbnail"], "thumb2")\n        # re-adding same quality without thumbnail keeps existing thumbnail\n        ep3 = await db.add_episode(\n            series_id=sid, episode_number=12, title="", source_chat_id=-1,\n            source_message_id=6, file_id="vid2", media_type="video", ttl_days=7,\n            quality="720",\n        )\n        self.assertEqual(ep3["thumbnail"], "thumb2")\n        state = S()\n        result = await deliver_episode(state, 42, ep3)\n        self.assertTrue(result.ok)\n        kind, kw = state.bot.calls[0]\n        self.assertEqual(kind, "send_video")\n        self.assertEqual(kw["thumbnail"], "thumb2")\n        self.assertEqual(kw["video"], "vid2")\n        self.assertEqual(kw["caption"], "تفضل الحلقة 12 🌹")\n        await db.close()\n\n\nif __name__ == "__main__":\n    unittest.main()\n''', encoding="utf-8")
+          print("added tests/test_thumbnail.py")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseelesportsclub@gmail.com"
+          git add app/state.py app/db.py app/delivery.py app/handlers/admin.py app/handlers/admin_tags.py tests/test_thumbnail.py
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Episode thumbnails: ask admin for cover photo after upload, store it, send with video"
+          git push
