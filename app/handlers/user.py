@@ -15,33 +15,46 @@ from aiogram.types import (
 
 from ..delivery import deliver_episode
 from ..state import AppState
-from ..utils import truncate
+from ..utils import chunk, truncate
 
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
+# نص الترحيب الذي اختاره همام لرسالة /start — يُستخدم حرفياً.
+WELCOME_TEXT = (
+    "🎬 أهلاً وسهلاً بك في منصة SeriesTV على تيليجرام 🧡\n\n"
+    "🍿 كيف تشاهد؟\n"
+    "1️⃣ اختر المسلسل من القائمة\n"
+    "2️⃣ اختر الحلقة التي تريدها\n"
+    "3️⃣ استلم الحلقة فوراً\n\n"
+    "📌 حلقات جديدة يومياً، فلا تفوّت شيئاً.\n\n"
+    "اختر المسلسل الآن 👇"
+)
+
+WELCOME_EMPTY = WELCOME_TEXT + "\n\n⏳ ما في مسلسلات متاحة حالياً، تابعنا قريباً ✨"
+
 
 def _series_keyboard(series: list[dict]) -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(text=item["title"], callback_data=f"series:{item['id']}")]
+    buttons = [
+        InlineKeyboardButton(text=item["title"], callback_data=f"series:{item['id']}")
         for item in series
     ]
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return InlineKeyboardMarkup(inline_keyboard=chunk(buttons, 2))
 
 
 def build_user_router(state: AppState) -> Router:
     router = Router(name="user")
     router.message.filter(F.chat.type == "private")
 
-    async def send_series_list(message: Message) -> None:
+    async def send_series_list(message: Message, *, welcome: bool = False) -> None:
         series = await state.db.list_series(active_only=True)
         if not series:
             await message.answer(
-                "ما في مسلسلات متاحة حالياً. جرّب بعدين.",
+                WELCOME_EMPTY if welcome else "ما في مسلسلات متاحة حالياً. جرّب بعدين.",
                 link_preview_options=NO_PREVIEW,
             )
             return
         await message.answer(
-            "اختر مسلسل:",
+            WELCOME_TEXT if welcome else "اختر مسلسل 👇",
             reply_markup=_series_keyboard(series),
             link_preview_options=NO_PREVIEW,
         )
@@ -51,7 +64,7 @@ def build_user_router(state: AppState) -> Router:
         user = message.from_user
         if user is not None:
             await state.db.upsert_user(user.id, user.username, user.first_name)
-        await send_series_list(message)
+        await send_series_list(message, welcome=True)
 
     @router.message(Command("catalog"))
     async def cmd_catalog(message: Message) -> None:
@@ -99,26 +112,28 @@ def build_user_router(state: AppState) -> Router:
         title = html.escape(series["title"])
 
         if not episodes:
-            text = f"<b>{title}</b>\nما في حلقات متاحة حالياً."
-            keyboard = [[InlineKeyboardButton(text="رجوع", callback_data="menu")]]
+            text = (
+                f"🎬 <b>{title}</b>\n"
+                "━━━━━━━━━━━━━━━━━━\n\n"
+                "📭 ما في حلقات متاحة حالياً.\n"
+                "تابعنا قريباً ✨"
+            )
+            keyboard = [[InlineKeyboardButton(text="🏠 الرئيسية", callback_data="menu")]]
         else:
-            text = f"<b>{title}</b>"
+            text = f"🎬 <b>{title}</b>\n━━━━━━━━━━━━━━━━━━"
             if series["description"]:
                 text += "\n" + html.escape(series["description"])
-            text += "\n\nاختر الحلقة:"
-            rows: list[list[InlineKeyboardButton]] = []
+            text += f"\n\n📺 <b>الحلقات المتاحة</b> ({len(episodes)})\nاختر الحلقة 👇"
+            episode_buttons: list[InlineKeyboardButton] = []
             for episode in episodes:
                 label = f"الحلقة {episode['episode_number']}"
                 if episode["title"]:
-                    label += f" — {truncate(episode['title'], 30)}"
-                rows.append(
-                    [
-                        InlineKeyboardButton(
-                            text=label, callback_data=f"ep:{episode['id']}"
-                        )
-                    ]
+                    label += f" · {truncate(episode['title'], 14)}"
+                episode_buttons.append(
+                    InlineKeyboardButton(text=label, callback_data=f"ep:{episode['id']}")
                 )
-            rows.append([InlineKeyboardButton(text="رجوع", callback_data="menu")])
+            rows: list[list[InlineKeyboardButton]] = chunk(episode_buttons, 3)
+            rows.append([InlineKeyboardButton(text="🏠 الرئيسية", callback_data="menu")])
             keyboard = rows
 
         await callback.answer()
@@ -157,8 +172,9 @@ def build_user_router(state: AppState) -> Router:
         await callback.answer()
         result = await deliver_episode(state, user_id, episode)
         if result.ok:
+            # نص رسالة ما بعد الحلقة الذي اختاره همام — حرفيًا في رسالة واحدة.
             await callback.message.answer(
-                f"تم إرسال الحلقة {episode['episode_number']} ✅",
+                "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الانتقال إلى مسلسل آخر",
                 link_preview_options=NO_PREVIEW,
             )
         elif result.reason in ("expired", "missing"):

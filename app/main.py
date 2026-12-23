@@ -36,7 +36,13 @@ def build_dispatcher(state: AppState) -> Dispatcher:
 async def _on_startup(state: AppState, dp: Dispatcher) -> None:
     settings = state.settings
     me = await state.bot.get_me()
-    log.info("Started as @%s (id=%s), mode=%s", me.username, me.id, settings.bot_mode)
+    log.info(
+        "Started as @%s (id=%s), mode=%s, database=%s",
+        me.username,
+        me.id,
+        settings.bot_mode,
+        state.db.backend,
+    )
 
     try:
         await state.bot.set_my_commands(
@@ -165,7 +171,8 @@ def main() -> None:
     if not settings.admin_ids:
         log.warning("ADMIN_IDs is empty: admin commands are disabled.")
 
-    db = Database(settings.database_path)
+    db = Database(settings.database_path, settings.database_url)
+    log.info("Database backend: %s", db.backend)
     bot = Bot(
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),

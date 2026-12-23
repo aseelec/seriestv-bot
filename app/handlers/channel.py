@@ -7,7 +7,7 @@ from aiogram import Router
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from ..state import AppState
-from ..utils import clean_caption, extract_media, parse_series_marker
+from ..utils import chunk, clean_caption, extract_media, parse_series_marker
 
 log = logging.getLogger(__name__)
 
@@ -66,18 +66,16 @@ def build_channel_router(state: AppState) -> Router:
             )
             return
 
-        rows = [
-            [
-                InlineKeyboardButton(
-                    text=item["title"],
-                    callback_data=f"assign:{pending_id}:{item['id']}",
-                )
-            ]
+        buttons = [
+            InlineKeyboardButton(
+                text=item["title"],
+                callback_data=f"assign:{pending_id}:{item['id']}",
+            )
             for item in series_list[:20]
         ]
         await state.notify_admins(
             "وصلت حلقة جديدة في القناة. اختر لها مسلسل:",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=chunk(buttons, 2)),
         )
 
     return router
