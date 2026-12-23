@@ -1,31 +1,43 @@
-name: Re-upload episode with custom thumbnail
+name: Apply episode thumbnails
 
 on:
   workflow_dispatch:
     inputs:
       series_id:
-        description: "Series id (3 = سكرة الحب)"
-        required: true
-        type: string
-      episode_number:
-        description: "Episode number"
-        required: true
-        type: string
-      qualities:
-        description: "Qualities to re-upload (comma separated, e.g. 720,480)"
+        description: "Optional series id filter"
         required: false
         type: string
-        default: "720,480"
+        default: ""
+      episode_number:
+        description: "Optional episode number filter"
+        required: false
+        type: string
+        default: ""
       verify_only:
-        description: "1 = only verify the file_id+thumbnail behaviour (no re-upload)"
+        description: "1 = only probe the file_id+thumbnail behaviour (no changes)"
         required: false
         type: string
         default: "0"
+      once:
+        description: "1 = process pending thumbnails once and exit (no worker loop)"
+        required: false
+        type: string
+        default: "0"
+  schedule:
+    - cron: "0 */6 * * *"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: apply-episode-thumbnails
+  cancel-in-progress: false
 
 jobs:
-  reupload:
+  thumbnails:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,16 +66,33 @@ jobs:
           sleep 6
           docker ps -a
           docker logs tba | tail -20
-      - name: Re-upload with thumbnail
+      - name: Apply pending thumbnails
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SERIES_ID: ${{ inputs.series_id }}
           EPISODE_NUMBER: ${{ inputs.episode_number }}
-          QUALITIES: ${{ inputs.qualities }}
           VERIFY_ONLY: ${{ inputs.verify_only }}
-        run: python scripts/reupload_with_thumbnail.py
+        run: |
+          if [ "$VERIFY_ONLY" = "1" ]; then
+            python scripts/apply_thumbnails.py
+          elif [ "${{ inputs.once }}" = "1" ]; then
+            python scripts/apply_thumbnails.py
+          else
+            LOOP_MINUTES=320 python scripts/apply_thumbnails.py
+          fi
       - name: Server logs
         if: always()
-        run: docker logs tba | tail -40 || true
+        run: docker logs tba | tail -30 || true
+      - name: Start the next worker run
+        if: always() && inputs.verify_only != '1' && inputs.once != '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/apply-thumbnails.yml/dispatches" \
+            -d '{"ref":"main"}'
+          echo "next run dispatched"
