@@ -1,0 +1,27 @@
+name: Render info
+
+on:
+  workflow_dispatch:
+
+jobs:
+  info:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query Render
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          KEY=os.environ['RENDER_API_KEY'].strip(); SVC='srv-dclfh4e1egvs73bnnk2g'
+          def req(path):
+              r=urllib.request.Request('https://api.render.com/v1'+path, headers={'Authorization':'Bearer '+KEY,'Accept':'application/json'})
+              with urllib.request.urlopen(r, timeout=60) as resp:
+                  return json.loads(resp.read().decode())
+          svc=req(f'/services/{SVC}'); s=svc.get('service',svc)
+          print('branch:', s.get('branch'), '| repo:', s.get('repo'), '| autoDeploy:', s.get('autoDeploy'))
+          deps=req(f'/services/{SVC}/deploys?limit=5')
+          for d in deps:
+              dd=d.get('deploy',d)
+              print('deploy', dd.get('id'), dd.get('status'), dd.get('createdAt'), dd.get('finishedAt'), '| commit:', dd.get('commit',{}).get('id'), (dd.get('commit',{}).get('message') or '')[:60])
+          PY
