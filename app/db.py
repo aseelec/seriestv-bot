@@ -235,6 +235,7 @@ class Database:
         self._conn: aiosqlite.Connection | None = None
         self._pool: Any = None
         self._write_lock = asyncio.Lock()
+        self._connect_lock = asyncio.Lock()
 
     @property
     def backend(self) -> str:
@@ -270,22 +271,30 @@ class Database:
             raise RuntimeError(
                 "asyncpg is required when DATABASE_URL is set. Install requirements.txt."
             ) from exc
-        dsn, sslmode = _pg_dsn(self.url)
-        self._pool = await asyncpg.create_pool(
-            dsn=dsn,
-            ssl=sslmode,
-            min_size=0,
-            max_size=4,
-            max_inactive_connection_lifetime=30,
-            command_timeout=30,
-            statement_cache_size=0,
-            timeout=30,
-        )
-        async with self._pool.acquire() as conn:
-            for statement in SCHEMA_PG.split(";"):
-                stmt = statement.strip()
-                if stmt:
-                    await conn.execute(stmt)
+        async with self._connect_lock:
+            if self._pool is not None:
+                return
+            dsn, sslmode = _pg_dsn(self.url)
+            pool = await asyncpg.create_pool(
+                dsn=dsn,
+                ssl=sslmode,
+                min_size=0,
+                max_size=4,
+                max_inactive_connection_lifetime=30,
+                command_timeout=30,
+                statement_cache_size=0,
+                timeout=30,
+            )
+            try:
+                async with pool.acquire() as conn:
+                    for statement in SCHEMA_PG.split(";"):
+                        stmt = statement.strip()
+                        if stmt:
+                            await conn.execute(stmt)
+            except Exception:
+                await pool.close()
+                raise
+            self._pool = pool
 
     async def close(self) -> None:
         if self._pool is not None:

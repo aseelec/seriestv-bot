@@ -192,7 +192,7 @@ def build_user_router(state: AppState) -> Router:
             return
 
         series = await state.db.get_series(series_id)
-        if not series:
+        if not series or not series["is_active"]:
             await callback.answer("المسلسل غير متاح", show_alert=True)
             return
 
@@ -227,7 +227,11 @@ def build_user_router(state: AppState) -> Router:
             state.recent_deliveries.clear()
 
         episode = await state.db.get_episode(episode_id)
-        if episode is None or episode["deleted_at"] is not None:
+        if (
+            episode is None
+            or episode["deleted_at"] is not None
+            or not episode.get("series_active", 1)
+        ):
             await callback.answer("الحلقة غير متاحة", show_alert=True)
             return
 

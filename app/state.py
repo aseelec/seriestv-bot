@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardMarkup, LinkPreviewOptions, Message
 
 from .config import Settings
@@ -32,6 +32,9 @@ class AppState:
     # Simple double-click guard: (user_id, episode_id) -> monotonic time.
     recent_deliveries: dict[tuple[int, int], float] = field(default_factory=dict)
 
+    # Serializes subscriber broadcasts (new-episode notifications).
+    notify_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
     _tasks: list[asyncio.Task] = field(default_factory=list)
 
     async def get_channel_id(self) -> int | None:
@@ -50,15 +53,27 @@ class AppState:
         reply_markup: InlineKeyboardMarkup | None = None,
     ) -> Message | None:
         """Send a list / buttons message, replacing this chat's previous one."""
-        try:
-            sent = await self.bot.send_message(
-                chat_id,
-                text,
-                reply_markup=reply_markup,
-                link_preview_options=NO_PREVIEW,
-            )
-        except TelegramAPIError as exc:
-            log.warning("failed to send list message to %s: %s", chat_id, exc)
+        sent: Message | None = None
+        for attempt in range(2):
+            try:
+                sent = await self.bot.send_message(
+                    chat_id,
+                    text,
+                    reply_markup=reply_markup,
+                    link_preview_options=NO_PREVIEW,
+                )
+                break
+            except TelegramRetryAfter as exc:
+                if attempt == 1:
+                    log.warning(
+                        "rate limited sending list message to %s: %s", chat_id, exc
+                    )
+                    return None
+                await asyncio.sleep(min(float(exc.retry_after), 30.0) + 0.5)
+            except TelegramAPIError as exc:
+                log.warning("failed to send list message to %s: %s", chat_id, exc)
+                return None
+        if sent is None:
             return None
         await self.adopt_list_message(chat_id, sent.message_id)
         return sent
@@ -92,13 +107,20 @@ class AppState:
         Used after an episode is delivered: the user goes back with /start, so
         the old list message with episode buttons should not stay around.
         """
-        message_id = await self.db.get_last_list_message(chat_id)
-        if message_id is None:
-            message_id = fallback_message_id
-        if message_id is None:
+        stored_id = await self.db.get_last_list_message(chat_id)
+        target = stored_id if stored_id is not None else fallback_message_id
+        if target is None:
             return False
-        deleted = await self.delete_list_message(chat_id, int(message_id))
-        await self.db.clear_last_list_message(chat_id, int(message_id))
+        if (
+            stored_id is not None
+            and fallback_message_id is not None
+            and int(stored_id) != int(fallback_message_id)
+        ):
+            # The tapped message is an older list screen; delete it and keep the
+            # newer list message that replaced it.
+            return await self.delete_list_message(chat_id, int(fallback_message_id))
+        deleted = await self.delete_list_message(chat_id, int(target))
+        await self.db.clear_last_list_message(chat_id, int(target))
         return deleted
 
     async def notify_admins(

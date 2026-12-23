@@ -380,7 +380,13 @@ def build_admin_router(state: AppState) -> Router:
                 return
             media_type, file_id = media
             series = await state.db.get_series(int(pending["series_id"]))
-            series_title = series["title"] if series else "؟"
+            if series is None:
+                await message.answer(
+                    "المسلسل المطلوب ما عاد موجود (انحذف). أعد /addep مع رقم مسلسل موجود.",
+                    link_preview_options=NO_PREVIEW,
+                )
+                return
+            series_title = series["title"]
             ttl = state.settings.episode_ttl_days
             episode = await state.db.add_episode(
                 series_id=int(pending["series_id"]),
@@ -401,12 +407,17 @@ def build_admin_router(state: AppState) -> Router:
 
         # Link a channel from a forwarded post after /setchannel with no arguments.
         if message.forward_from_chat is not None:
-            started = state.pending_channel.pop(user_id, None)
-            if started is not None and time.monotonic() - started < 900:
-                forward_chat = message.forward_from_chat
-                if forward_chat.type == ChatType.CHANNEL:
-                    await apply_channel(message, str(forward_chat.id))
-                    return
+            started = state.pending_channel.get(user_id)
+            if started is None:
+                return
+            if time.monotonic() - started >= 900:
+                state.pending_channel.pop(user_id, None)
+                return
+            forward_chat = message.forward_from_chat
+            if forward_chat.type == ChatType.CHANNEL:
+                state.pending_channel.pop(user_id, None)
+                await apply_channel(message, str(forward_chat.id))
+                return
 
     @router.callback_query(F.data.startswith("assign:"))
     async def cb_assign(callback: CallbackQuery) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 
@@ -39,10 +40,14 @@ def build_channel_router(state: AppState) -> Router:
                 ]
             ]
         )
-        for user_id in subscribers:
-            sent = await state.send_list_message(user_id, text, reply_markup=keyboard)
-            if sent is None:
-                log.info("notify failed user=%s series=%s", user_id, series["id"])
+        # Pace the broadcast and serialize it so concurrent channel posts cannot
+        # race on each user's list message or trip Telegram's flood limit.
+        async with state.notify_lock:
+            for user_id in subscribers:
+                sent = await state.send_list_message(user_id, text, reply_markup=keyboard)
+                if sent is None:
+                    log.info("notify failed user=%s series=%s", user_id, series["id"])
+                await asyncio.sleep(0.05)
 
     @router.channel_post()
     async def on_channel_post(message: Message) -> None:
@@ -96,11 +101,15 @@ def build_channel_router(state: AppState) -> Router:
                 media_type=media_type,
                 ttl_days=ttl,
             )
+            hidden_note = (
+                "" if series["is_active"] else " (المسلسل مخفي: ما انبعت إشعار للمشتركين)"
+            )
             await state.notify_admins(
                 f"تمت إضافة الحلقة {episode['episode_number']} لمسلسل "
-                f"«{html.escape(series['title'])}» (ID <code>{series['id']}</code>) ✅"
+                f"«{html.escape(series['title'])}» (ID <code>{series['id']}</code>) ✅{hidden_note}"
             )
-            await notify_subscribers(series, episode)
+            if series["is_active"]:
+                state.track_task(notify_subscribers(series, episode))
             return
 
         # No marker at all: remember the post and let an admin pick its series.

@@ -97,6 +97,14 @@ class ListMessageStateTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(await self.state.db.get_last_list_message(7))
 
+    async def test_clear_list_message_keeps_newer_stored_list(self) -> None:
+        # The user taps an older list message after a newer one replaced it.
+        newer = await self.state.send_list_message(7, "قائمة جديدة")
+        assert newer is not None
+        self.assertTrue(await self.state.clear_list_message(7, 321))
+        self.assertEqual(self.bot.deleted, [(7, 321)])
+        self.assertEqual(await self.state.db.get_last_list_message(7), newer.message_id)
+
     async def test_notify_admins_keyboard_replaces_previous(self) -> None:
         await self.state.notify_admins(
             "وصلت حلقة جديدة. اختر لها مسلسل:", reply_markup="kb", replace_previous=True
