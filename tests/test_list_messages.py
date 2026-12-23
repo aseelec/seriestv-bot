@@ -82,6 +82,21 @@ class ListMessageStateTest(unittest.IsolatedAsyncioTestCase):
         await self.state.adopt_list_message(7, 555)
         self.assertEqual(len(self.bot.deleted), 1)
 
+    async def test_clear_list_message_deletes_and_forgets(self) -> None:
+        sent = await self.state.send_list_message(7, "قائمة الحلقات")
+        assert sent is not None
+        self.assertTrue(await self.state.clear_list_message(7))
+        self.assertEqual(self.bot.deleted, [(7, sent.message_id)])
+        self.assertIsNone(await self.state.db.get_last_list_message(7))
+
+        # Nothing stored: no-op, unless the caller passes a fallback message id.
+        self.assertFalse(await self.state.clear_list_message(7))
+        self.assertTrue(await self.state.clear_list_message(7, 321))
+        self.assertEqual(
+            self.bot.deleted, [(7, sent.message_id), (7, 321)]
+        )
+        self.assertIsNone(await self.state.db.get_last_list_message(7))
+
     async def test_notify_admins_keyboard_replaces_previous(self) -> None:
         await self.state.notify_admins(
             "وصلت حلقة جديدة. اختر لها مسلسل:", reply_markup="kb", replace_previous=True
