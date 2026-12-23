@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request, Response
 from .config import Settings
 from .db import Database
 from .gate import AllowAllGate
+from .guards import PrivateChatsOnly
 from .handlers.admin import build_admin_router
 from .handlers.channel import build_channel_router
 from .handlers.user import build_user_router
@@ -41,6 +42,13 @@ ADMIN_COMMANDS = [
 
 def build_dispatcher(state: AppState) -> Dispatcher:
     dp = Dispatcher()
+    # Messages and button taps are served in private chats only: anything said in
+    # a group, supergroup or channel is dropped before any router sees it, with
+    # no reply and nothing saved. Channel posts are handled separately by the
+    # channel router, which only accepts the linked CHANNEL_ID.
+    private_only = PrivateChatsOnly()
+    dp.message.outer_middleware(private_only)
+    dp.callback_query.outer_middleware(private_only)
     dp.include_router(build_admin_router(state))
     dp.include_router(build_user_router(state))
     dp.include_router(build_channel_router(state))
