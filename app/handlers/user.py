@@ -15,7 +15,7 @@ from aiogram.types import (
 
 from ..delivery import deliver_episode
 from ..state import AppState
-from ..utils import chunk, truncate
+from ..utils import chunk
 
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
@@ -44,7 +44,7 @@ def _series_keyboard(series: list[dict]) -> InlineKeyboardMarkup:
 async def _series_screen(
     state: AppState, user_id: int, series: dict
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Build the series screen: title, episode buttons in rows of 3, and the
+    """Build the series screen: title, episode buttons in rows of 4, and the
     notify + home buttons side by side."""
     series_id = int(series["id"])
     episodes = await state.db.list_episodes(series_id)
@@ -67,13 +67,12 @@ async def _series_screen(
         text += f"\n\n📺 <b>الحلقات المتاحة</b> ({len(episodes)})\nاختر الحلقة 👇"
         episode_buttons: list[InlineKeyboardButton] = []
         for episode in episodes:
+            # 4 أزرار في الصف الواحد (الحلقات المتاحة لا تتجاوز 4 عادةً)
             label = f"▶️ الحلقة {episode['episode_number']}"
-            if episode["title"]:
-                label += f" · {truncate(episode['title'], 14)}"
             episode_buttons.append(
                 InlineKeyboardButton(text=label, callback_data=f"ep:{episode['id']}")
             )
-        rows = chunk(episode_buttons, 3)
+        rows = chunk(episode_buttons, 4)
 
     rows.append(
         [
