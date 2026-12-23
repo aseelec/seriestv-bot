@@ -29,7 +29,7 @@ TOKEN = os.environ["BOT_TOKEN"]
 API = f"https://api.telegram.org/bot{TOKEN}"
 LOCAL_API = os.environ.get("LOCAL_BOT_API", "http://127.0.0.1:8081")
 REFERER = "https://e.qamardrama.cc/"
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
 
 def log(*a):
@@ -60,6 +60,13 @@ def probe(path: Path) -> tuple[int, int, int]:
     return int(m2.group(1)), int(m2.group(2)), dur
 
 
+def referer_for(url: str) -> str | None:
+    low = url.lower()
+    if "mp4plus" in low or "ok.ru" in low or "qamardrama" in low:
+        return REFERER
+    return None
+
+
 def resolve_sources(url: str, max_height: int) -> str:
     """mp4plus embed pages hold a JW Player config with direct .mp4 links per quality."""
     if "mp4plus.org/embed" in url:
@@ -77,11 +84,13 @@ def resolve_sources(url: str, max_height: int) -> str:
     return url
 
 
-def curl_download(url: str, dest: Path) -> bool:
+def curl_download(url: str, dest: Path, referer: str | None) -> bool:
     cmd = [
         "curl", "-L", "--fail", "--retry", "4", "--retry-delay", "3",
-        "-A", UA, "-e", REFERER, "--max-time", "1800", "-o", str(dest), url,
+        "-A", UA, "--max-time", "1800", "-o", str(dest), url,
     ]
+    if referer:
+        cmd[cmd.index("-A"):cmd.index("-A")] = ["-e", referer]
     log("+", " ".join(cmd))
     r = subprocess.run(cmd)
     if r.returncode == 0 and dest.exists() and dest.stat().st_size > 1_000_000:
@@ -90,7 +99,7 @@ def curl_download(url: str, dest: Path) -> bool:
     return False
 
 
-def ytdlp_download(url: str, dest: Path, max_height: int = 720) -> bool:
+def ytdlp_download(url: str, dest: Path, max_height: int = 720, referer: str | None = None) -> bool:
     formats = [
         f"bv*[height<={max_height}][ext=mp4]+ba[ext=m4a]/b[height<={max_height}][ext=mp4]/"
         f"bv*[height<={max_height}]+ba/b[height<={max_height}]/b",
@@ -101,10 +110,12 @@ def ytdlp_download(url: str, dest: Path, max_height: int = 720) -> bool:
             dest.unlink()
         cmd = [
             "yt-dlp", "--no-playlist", "--retries", "10", "--fragment-retries", "20",
-            "--socket-timeout", "30", "--add-header", f"Referer:{REFERER}",
+            "--socket-timeout", "30",
             "--user-agent", UA, "-f", fmt, "--merge-output-format", "mp4",
             "-o", str(dest), url,
         ]
+        if referer:
+            cmd[2:2] = ["--add-header", f"Referer:{referer}"]
         log("+", " ".join(cmd))
         r = subprocess.run(cmd)
         if r.returncode == 0 and dest.exists() and dest.stat().st_size > 1_000_000:
@@ -117,16 +128,17 @@ def download(url: str, dest: Path, max_height: int) -> None:
     if not url:
         return
     url = resolve_sources(url, max_height)
+    ref = referer_for(url)
     is_direct = ".mp4" in url.lower() and "ok.ru" not in url and "m3u8" not in url.lower()
     ok = False
     if is_direct:
-        ok = curl_download(url, dest)
+        ok = curl_download(url, dest, ref)
         if not ok:
-            ok = ytdlp_download(url, dest, max_height)
+            ok = ytdlp_download(url, dest, max_height, ref)
     else:
-        ok = ytdlp_download(url, dest, max_height)
+        ok = ytdlp_download(url, dest, max_height, ref)
         if not ok:
-            ok = curl_download(url, dest)
+            ok = curl_download(url, dest, ref)
     if not ok:
         raise SystemExit(f"download failed: {url}")
     log(f"downloaded {dest} ({dest.stat().st_size / 1e6:.1f} MB)")
