@@ -238,12 +238,15 @@ async def _execute(sql: str, *args):
 
 
 def pending_rows(series_id: int | None = None, ep: int | None = None) -> list[dict]:
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     sql = (
         "SELECT id, series_id, episode_number, quality, source_chat_id, source_message_id, file_id, "
         "thumbnail, title FROM episodes WHERE thumbnail IS NOT NULL AND deleted_at IS NULL "
-        "AND expires_at > NOW()"
+        "AND expires_at > $1"
     )
-    args: list = []
+    args: list = [now_iso]
     if series_id is not None:
         args.append(series_id)
         sql += f" AND series_id = ${len(args)}"
