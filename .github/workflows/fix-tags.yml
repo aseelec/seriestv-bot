@@ -16,8 +16,8 @@ jobs:
           from pathlib import Path
           p = Path("app/handlers/admin_tags.py")
           s = p.read_text(encoding="utf-8")
-          bad = "']»)}"
-          good = "'])}"
+          bad = "str(series['title'])}"
+          good = "str(series['title']))}"
           print("count:", s.count(bad))
           s = s.replace(bad, good)
           p.write_text(s, encoding="utf-8")
@@ -29,5 +29,5 @@ jobs:
           git config user.email "aseelesportsclub@gmail.com"
           git add app/handlers/admin_tags.py
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
-          git commit -m "Fix thumbnail caption syntax in admin_tags"
+          git commit -m "Fix thumbnail caption parens in admin_tags"
           git push
