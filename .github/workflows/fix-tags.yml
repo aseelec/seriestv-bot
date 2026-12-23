@@ -1,0 +1,32 @@
+name: Fix tags typo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/handlers/admin_tags.py")
+          s = p.read_text(encoding="utf-8")
+          bad = "[\"title\u0027]\u00bb)}\u00bb"
+          print("count:", s.count(bad))
+          s = s.replace(bad, "[\"title\u0027])}\u00bb")
+          p.write_text(s, encoding="utf-8")
+          print("done")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseelesportsclub@gmail.com"
+          git add app/handlers/admin_tags.py
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Fix thumbnail caption syntax in admin_tags"
+          git push
