@@ -84,6 +84,23 @@ class AppState:
             )
             return False
 
+    async def clear_list_message(
+        self, chat_id: int, fallback_message_id: int | None = None
+    ) -> bool:
+        """Delete the chat's list / buttons message and forget it.
+
+        Used after an episode is delivered: the user goes back with /start, so
+        the old list message with episode buttons should not stay around.
+        """
+        message_id = await self.db.get_last_list_message(chat_id)
+        if message_id is None:
+            message_id = fallback_message_id
+        if message_id is None:
+            return False
+        deleted = await self.delete_list_message(chat_id, int(message_id))
+        await self.db.clear_last_list_message(chat_id, int(message_id))
+        return deleted
+
     async def notify_admins(
         self,
         text: str,
