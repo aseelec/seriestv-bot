@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import time
 
 from aiogram import F, Router
@@ -18,6 +19,7 @@ from ..delivery import deliver_episode
 from ..state import AppState
 from ..utils import chunk
 
+log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 # نص الترحيب الذي اختاره همام لرسالة /start — يُستخدم حرفياً.
@@ -163,7 +165,17 @@ def build_user_router(state: AppState) -> Router:
             state.recent_deliveries.clear()
 
         await callback.answer()
-        result = await deliver_episode(state, user_id, episode)
+        try:
+            result = await deliver_episode(state, user_id, episode)
+        except Exception:  # noqa: BLE001 - never leave the tap without a reply
+            log.exception(
+                "delivery crashed user=%s episode=%s", user_id, episode.get("id")
+            )
+            await callback.message.answer(
+                "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
         if result.ok:
             # نص رسالة ما بعد الحلقة الذي اختاره همام — حرفيًا في رسالة واحدة.
             await callback.message.answer(

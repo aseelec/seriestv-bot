@@ -4,12 +4,19 @@ import logging
 from dataclasses import dataclass
 
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.types import BufferedInputFile, InputFile
 
 from .gate import DeliveryRequest
 from .state import AppState
 from .db import parse_iso, utcnow
 
 log = logging.getLogger(__name__)
+
+# Custom cover photos are stored as Telegram photo file_ids. send_video's
+# `thumbnail` field only accepts an uploaded InputFile (a bare file_id string
+# fails validation), so the photo is downloaded once and cached in memory.
+_THUMBNAIL_CACHE: dict[str, bytes] = {}
+_THUMBNAIL_CACHE_LIMIT = 512
 
 
 def episode_caption(episode_number: int) -> str:
@@ -22,6 +29,24 @@ class DeliveryResult:
     ok: bool
     reason: str
     detail: str = ""
+
+
+async def _thumbnail_input(state: AppState, file_id: str) -> InputFile | None:
+    """Download a custom thumbnail (cached) and wrap it as an uploadable file."""
+    data = _THUMBNAIL_CACHE.get(file_id)
+    if data is None:
+        try:
+            buffer = await state.bot.download(file_id)
+            data = buffer.read() if buffer is not None else b""
+        except Exception as exc:  # noqa: BLE001 - thumbnail must never block delivery
+            log.warning("could not download thumbnail: %s", exc)
+            return None
+        if not data:
+            return None
+        if len(_THUMBNAIL_CACHE) >= _THUMBNAIL_CACHE_LIMIT:
+            _THUMBNAIL_CACHE.clear()
+        _THUMBNAIL_CACHE[file_id] = data
+    return BufferedInputFile(data, filename="thumbnail.jpg")
 
 
 async def _send_by_file_id(
@@ -39,7 +64,9 @@ async def _send_by_file_id(
     else:
         kwargs: dict = {"chat_id": user_id, "video": file_id, "caption": caption}
         if episode.get("thumbnail"):
-            kwargs["thumbnail"] = episode["thumbnail"]
+            thumb_input = await _thumbnail_input(state, str(episode["thumbnail"]))
+            if thumb_input is not None:
+                kwargs["thumbnail"] = thumb_input
         await state.bot.send_video(**kwargs)
     return True
 
@@ -65,22 +92,24 @@ async def deliver_episode(state: AppState, user_id: int, episode: dict) -> Deliv
         and video_file_id
         and str(episode.get("media_type") or "video") == "video"
     ):
-        try:
-            await state.bot.send_video(
-                chat_id=user_id,
-                video=video_file_id,
-                caption=caption,
-                thumbnail=thumbnail,
-            )
-            await state.db.record_delivery(user_id, int(episode["id"]))
-            return DeliveryResult(True, "sent")
-        except TelegramAPIError as exc:
-            log.warning(
-                "send_video with thumbnail failed user=%s episode=%s: %s",
-                user_id,
-                episode["id"],
-                exc,
-            )
+        thumb_input = await _thumbnail_input(state, str(thumbnail))
+        if thumb_input is not None:
+            try:
+                await state.bot.send_video(
+                    chat_id=user_id,
+                    video=video_file_id,
+                    caption=caption,
+                    thumbnail=thumb_input,
+                )
+                await state.db.record_delivery(user_id, int(episode["id"]))
+                return DeliveryResult(True, "sent")
+            except Exception as exc:  # noqa: BLE001 - fall back to copy_message below
+                log.warning(
+                    "send_video with thumbnail failed user=%s episode=%s: %s",
+                    user_id,
+                    episode["id"],
+                    exc,
+                )
 
     try:
         await state.bot.copy_message(
@@ -98,7 +127,7 @@ async def deliver_episode(state: AppState, user_id: int, episode: dict) -> Deliv
                 if await _send_by_file_id(state, user_id, episode, caption):
                     await state.db.record_delivery(user_id, int(episode["id"]))
                     return DeliveryResult(True, "sent")
-            except TelegramAPIError as fallback_exc:
+            except Exception as fallback_exc:  # noqa: BLE001
                 log.warning(
                     "file_id fallback failed user=%s episode=%s: %s",
                     user_id,
