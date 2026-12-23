@@ -52,19 +52,13 @@ async def _series_screen(
     subscribed = await state.db.is_subscribed(user_id, series_id)
     notify_label = "🔔 تابع الجديد" if not subscribed else "🔕 إلغاء المتابعة"
 
+    # نص شاشة اختيار الحلقة الذي وافق عليه همام — يُستخدم حرفياً.
+    header = f"🎬 {title}\n\n📺 اختر الحلقة التي تريد مشاهدتها 👇"
     if not episodes:
-        text = (
-            f"🎬 <b>{title}</b>\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-            "📭 ما في حلقات متاحة حالياً.\n"
-            "تابعنا قريباً ✨"
-        )
+        text = header + "\n\n📭 ما في حلقات متاحة حالياً. تابعنا قريباً ✨"
         rows: list[list[InlineKeyboardButton]] = []
     else:
-        text = f"🎬 <b>{title}</b>\n━━━━━━━━━━━━━━━━━━"
-        if series["description"]:
-            text += "\n" + html.escape(series["description"])
-        text += f"\n\n📺 <b>الحلقات المتاحة</b> ({len(episodes)})\nاختر الحلقة 👇"
+        text = header
         episode_buttons: list[InlineKeyboardButton] = []
         for episode in episodes:
             # 4 أزرار في الصف الواحد (الحلقات المتاحة لا تتجاوز 4 عادةً)
