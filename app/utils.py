@@ -3,9 +3,19 @@ from __future__ import annotations
 import re
 from typing import Sequence, TypeVar
 
-SERIES_MARKER_RE = re.compile(r"#s(\d+)(?:e(\d+))?", re.IGNORECASE)
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_INVISIBLE_CHARS_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+SERIES_MARKER_RE = re.compile(
+    r"#\s*(?:s|س)\s*(\d+)(?:\s*(?:e|ep|ح)?\s*[-_:]?\s*(\d+))?",
+    re.IGNORECASE,
+)
 
 T = TypeVar("T")
+
+
+def _normalize_caption(text: str) -> str:
+    """Remove bidi/zero-width marks and convert Arabic-Indic digits to ASCII."""
+    return _INVISIBLE_CHARS_RE.sub("", text).translate(_ARABIC_DIGITS)
 
 
 def chunk(items: Sequence[T], size: int) -> list[list[T]]:
@@ -29,7 +39,7 @@ def parse_series_marker(caption: str | None) -> tuple[int | None, int | None]:
     """Parse #s<series_id> or #s<series_id>e<episode_number> from a caption."""
     if not caption:
         return None, None
-    match = SERIES_MARKER_RE.search(caption)
+    match = SERIES_MARKER_RE.search(_normalize_caption(caption))
     if not match:
         return None, None
     series_id = int(match.group(1))
@@ -38,7 +48,7 @@ def parse_series_marker(caption: str | None) -> tuple[int | None, int | None]:
 
 
 def clean_caption(caption: str | None) -> str:
-    text = SERIES_MARKER_RE.sub("", caption or "")
+    text = SERIES_MARKER_RE.sub("", _normalize_caption(caption or ""))
     text = " ".join(text.split())
     return text[:300]
 
