@@ -6,23 +6,27 @@ Runs inside GitHub Actions with:
   EP_URL_720, EP_CAPTION_720, EP_URL_480, EP_CAPTION_480, SERIES_ID, EPISODE_NUMBER (env)
 
 Uses a local Bot API server on 127.0.0.1:8081 (--local) so videos over 50 MB can be sent.
-The channel post is picked up by the running bot (channel_post -> episodes table, subscriber
-notifications). If the bot did not record the row within 90s, the script inserts it directly.
+Because Telegram does not deliver channel_post updates for a bot's own channel posts, the
+script registers the episode row in the DB itself and sends the subscriber notification
+(the same text/button the bot uses when it sees a new channel post).
 """
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import requests
 
 CHANNEL_ID = os.environ.get("CHANNEL_ID", "-1005912204319")
 TOKEN = os.environ["BOT_TOKEN"]
+API = f"https://api.telegram.org/bot{TOKEN}"
 LOCAL_API = os.environ.get("LOCAL_BOT_API", "http://127.0.0.1:8081")
 REFERER = "https://e.qamardrama.cc/"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -60,8 +64,8 @@ def resolve_sources(url: str, max_height: int) -> str:
     """mp4plus embed pages hold a JW Player config with direct .mp4 links per quality."""
     if "mp4plus.org/embed" in url:
         try:
-            html = requests.get(url, headers={"User-Agent": UA, "Referer": REFERER}, timeout=60).text
-            pairs = re.findall(r'file:"(https?://[^"]+?\.mp4)",label:"(\d+)p"', html)
+            page = requests.get(url, headers={"User-Agent": UA, "Referer": REFERER}, timeout=60).text
+            pairs = re.findall(r'file:"(https?://[^"]+?\.mp4)",label:"(\d+)p"', page)
             cands = sorted(((int(q), u) for u, q in pairs), reverse=True)
             chosen = next((u for q, u in cands if q <= max_height), None) or (cands[0][1] if cands else None)
             if chosen:
@@ -171,45 +175,88 @@ def upload(path: Path, caption: str) -> dict:
     return {"ok": True, "message_id": res.get("message_id"), "file_id": (res.get("video") or {}).get("file_id")}
 
 
-async def verify_db(series_id: int, episode_number: int, results: list[dict]) -> None:
+def notify_subscribers(series: dict, episode: dict) -> None:
+    subs = asyncio.get_event_loop() if False else None  # placeholder never used
+
+
+def send_notifications(series_title: str, episode_number: int, episode_id: int, subs: list[int]) -> tuple[int, int]:
+    text = f"🔔 حلقة جديدة من «{html.escape(series_title)}»: الحلقة {episode_number}"
+    keyboard = {
+        "inline_keyboard": [[{"text": f"▶️ الحلقة {episode_number}", "callback_data": f"ep:{episode_id}"}]]
+    }
+    sent = failed = 0
+    for uid in subs:
+        for attempt in range(3):
+            try:
+                r = requests.post(
+                    f"{API}/sendMessage",
+                    json={
+                        "chat_id": int(uid),
+                        "text": text,
+                        "parse_mode": "HTML",
+                        "reply_markup": keyboard,
+                        "link_preview_options": {"is_disabled": True},
+                    },
+                    timeout=30,
+                )
+                j = r.json()
+            except Exception as exc:
+                log("notify error", uid, exc)
+                j = {"ok": False}
+            if j.get("ok"):
+                sent += 1
+                break
+            if j.get("error_code") == 429:
+                wait = float((j.get("parameters") or {}).get("retry_after", 1)) + 0.5
+                time.sleep(min(wait, 60.0))
+                continue
+            failed += 1
+            break
+        time.sleep(0.05)
+    return sent, failed
+
+
+async def register_and_notify(series_id: int, episode_number: int, results: list[dict]) -> None:
     url = os.environ.get("DATABASE_URL", "")
     if not url:
-        log("no DATABASE_URL; skipping DB verification")
+        log("no DATABASE_URL; skipping DB registration")
         return
     sys.path.insert(0, os.getcwd())
     from app.db import Database
+    from app.utils import clean_caption
 
     db = Database(path=":memory:", url=url)
     await db.connect()
+    series = await db.get_series(series_id)
     rows = await db.episodes_by_number(series_id, episode_number)
-    by_quality = {r["quality"]: r for r in rows}
-    waited = 0
-    while waited < 90 and len(by_quality) < len(results):
-        await asyncio.sleep(5)
-        waited += 5
-        rows = await db.episodes_by_number(series_id, episode_number)
-        by_quality = {r["quality"]: r for r in rows}
-        log(f"waiting for bot to register rows... {sorted(by_quality)}")
-
+    existing = {r["quality"]: r for r in rows}
+    added = []
     for res in results:
         q = res["quality"]
-        if q in by_quality:
+        if q in existing:
+            log(f"quality {q} already registered (message_id {existing[q]['source_message_id']})")
             continue
-        log(f"row missing for quality {q}; inserting directly")
-        await db.add_episode(
+        ep = await db.add_episode(
             series_id=series_id,
             episode_number=episode_number,
-            title="",
+            quality=q,
+            title=clean_caption(res.get("caption", "")),
             source_chat_id=int(CHANNEL_ID),
             source_message_id=int(res["message_id"]),
-            file_id=res["file_id"],
+            file_id=res.get("file_id"),
             media_type="video",
             ttl_days=7,
-            quality=q,
         )
+        added.append(ep)
+        log(f"registered quality {q} episode_id={ep['id']} message_id={ep['source_message_id']}")
+    if added and series and series.get("is_active"):
+        subs = await db.list_subscribers(series_id)
+        sent, failed = send_notifications(series["title"], episode_number, int(added[0]["id"]), subs)
+        log(f"subscriber notifications: sent={sent} failed={failed} total={len(subs)}")
     rows = await db.episodes_by_number(series_id, episode_number)
     summary = [
         {
+            "id": r["id"],
             "quality": r["quality"],
             "series_id": r["series_id"],
             "episode_number": r["episode_number"],
@@ -248,7 +295,7 @@ def main() -> None:
         res["caption"] = caption
         results.append(res)
 
-    asyncio.run(verify_db(series_id, episode_number, results))
+    asyncio.run(register_and_notify(series_id, episode_number, results))
     log("DONE", json.dumps(results, ensure_ascii=False))
 
 
