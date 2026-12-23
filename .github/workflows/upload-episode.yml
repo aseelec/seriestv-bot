@@ -12,13 +12,15 @@ on:
         required: true
         type: string
       caption_720:
-        description: "Channel caption for 720p (e.g. #s2e59)"
-        required: true
+        description: "Channel caption for 720p (e.g. #s2e59); leave empty to skip"
+        required: false
         type: string
+        default: ""
       url_720:
-        description: "Video URL for 720p (ok.ru embed/direct or mp4plus embed)"
-        required: true
+        description: "Video URL for 720p (ok.ru embed/direct or mp4plus embed); leave empty to skip"
+        required: false
         type: string
+        default: ""
       caption_480:
         description: "Channel caption for 480p (e.g. #s2e59 480p); leave empty to skip"
         required: false
@@ -50,7 +52,6 @@ jobs:
             sudo ln -sf "$FF" /usr/local/bin/ffmpeg
           fi
           ffmpeg -version | head -1
-          (command -v ffprobe && ffprobe -version | head -1) || echo "no ffprobe"
           yt-dlp --version
 
       - name: Start local Bot API server
