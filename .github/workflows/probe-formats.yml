@@ -1,0 +1,25 @@
+name: Probe formats
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: video url
+        required: true
+        type: string
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q yt-dlp
+      - name: List formats
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          yt-dlp --no-playlist -F "$VIDEO_URL" || true
+          echo '--- json ---'
+          yt-dlp --no-playlist -J "$VIDEO_URL" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('title')); print([(f.get('format_id'), f.get('height'), f.get('ext'), f.get('vcodec')) for f in d.get('formats',[])])" || true
