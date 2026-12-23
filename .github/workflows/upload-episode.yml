@@ -16,7 +16,7 @@ on:
         required: true
         type: string
       url_720:
-        description: "Video URL for 720p (ok.ru embed/direct or mp4)"
+        description: "Video URL for 720p (ok.ru embed/direct or mp4plus embed)"
         required: true
         type: string
       caption_480:
@@ -25,7 +25,7 @@ on:
         type: string
         default: ""
       url_480:
-        description: "Video URL for 480p (direct mp4); leave empty to skip"
+        description: "Video URL for 480p (direct mp4 or mp4plus embed); leave empty to skip"
         required: false
         type: string
         default: ""
@@ -43,10 +43,15 @@ jobs:
 
       - name: Install tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg curl
           python -m pip install -q --upgrade pip
-          pip install -q -r requirements.txt yt-dlp requests
+          pip install -q yt-dlp requests asyncpg aiosqlite imageio-ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            FF=$(python -c "import imageio_ffmpeg,sys;sys.stdout.write(imageio_ffmpeg.get_ffmpeg_exe())")
+            sudo ln -sf "$FF" /usr/local/bin/ffmpeg
+          fi
+          ffmpeg -version | head -1
+          (command -v ffprobe && ffprobe -version | head -1) || echo "no ffprobe"
+          yt-dlp --version
 
       - name: Start local Bot API server
         env:
