@@ -41,7 +41,15 @@ docker run -d --name seriestv-bot --restart unless-stopped --env-file .env \
 
 ## أوامر الإدارة (في خاص البوت)
 
-`/admin` قائمة الأوامر · `/addseries` · `/listseries` · `/toggleseries رقم` · `/delseries رقم` · `/setchannel` · `/addep رقم_المسلسل رقم_الحلقة [عنوان]` · `/cleanup` · `/stats` · `/id`
+`/admin` قائمة الأوامر · `/addseries` · `/listseries` · `/toggleseries رقم` · `/delseries رقم` · `/setchannel` · `/addep رقم_المسلسل رقم_الحلقة [عنوان]` · `/delepe رقم_المسلسل رقم_الحلقة` · `/cleanup` · `/stats` · `/id`
+
+### حذف حلقة يدويًا (`/delepe`)
+
+`/delepe رقم_المسلسل رقم_الحلقة` — مثال: `/delepe 1 5` يحذف الحلقة 5 من المسلسل 1:
+
+- يحذف صف الحلقة نهائيًا من جدول `episodes` في قاعدة البيانات (Neon Postgres)، مع سجلات تسليمها في جدول `deliveries`.
+- يحاول مسح رسالة الحلقة المرتبطة من القناة (`source_chat_id` / `source_message_id`) — يحتاج البوت مشرفًا بصلاحية حذف الرسائل؛ لو الرسالة محذوفة أصلًا أو ما عنده صلاحية يكمل الحذف من القاعدة ويخبرك إن رسالة القناة ما انمسحت.
+- اشتراكات المشتركين بالمسلسل (`subscriptions`) تبقى كما هي لأنها مرتبطة بالمسلسل لا بالحلقة.
 
 ## الحذف التلقائي
 
@@ -90,7 +98,7 @@ Render المجاني ما عنده قرص دائم: ملف SQLite في `/data` 
 - `app/gate.py` — بوابة التسليم (حاليًا تسمح بالكل؛ مكان جاهز لأي خطوة قبل الإرسال لاحقًا)
 - `app/delivery.py` — دالة الإرسال الوحيدة (`copy_message`)
 - `app/handlers/user.py` — `/start` والقوائم واختيار الحلقة (أزرار متجاورة: المسلسلات صفوف 2 بإيموجي 🎬، الحلقات صفوف 3 بإيموجي ▶️، وزر 🔔 تابع الجديد بجانب 🏠 الرئيسية)
-- `app/handlers/admin.py` — أوامر الإدارة
+- `app/handlers/admin.py` — أوامر الإدارة (منها `/delepe`)
 - `app/handlers/channel.py` — استقبال منشورات القناة تلقائيًا وتنبيه المشتركين بالجديد
 - `app/scheduler.py` — الحذف اليومي
 - `app/state.py` — الحالة المشتركة

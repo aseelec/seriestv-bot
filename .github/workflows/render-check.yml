@@ -95,6 +95,28 @@ jobs:
           except Exception as e:
               print("getMe failed:", type(e).__name__)
 
+          admin_ids = []
+          try:
+              st, ev = req("GET", f"/services/{SVC}/env-vars")
+              items = ev if isinstance(ev, list) else (ev or {}).get("items", ev or [])
+              for it in items or []:
+                  if isinstance(it, dict) and "envVar" in it:
+                      it = it["envVar"]
+                  if isinstance(it, dict) and it.get("key") == "ADMIN_IDs":
+                      admin_ids = [x.strip() for x in str(it.get("value", "")).split(",") if x.strip().lstrip("-").isdigit()]
+          except Exception as e:
+              print("env-vars read failed:", type(e).__name__)
+          for aid in admin_ids:
+              try:
+                  q = urllib.parse.urlencode({"scope": json.dumps({"type": "chat", "chat_id": int(aid)})})
+                  with urllib.request.urlopen(base + "getMyCommands?" + q, timeout=30) as r:
+                      cmds = json.loads(r.read().decode())
+                  names = [c.get("command") for c in (cmds.get("result") or [])]
+                  print("admin commands for", aid, ":", ", ".join(str(n) for n in names))
+                  print("delepe in admin command menu:", "delepe" in names)
+              except Exception as e:
+                  print("getMyCommands failed for", aid, ":", type(e).__name__)
+
           try:
               with urllib.request.urlopen(base + "getUpdates?timeout=0", timeout=30) as r:
                   gu = json.loads(r.read().decode())
