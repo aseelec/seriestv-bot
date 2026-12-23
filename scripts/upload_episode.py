@@ -91,24 +91,25 @@ def curl_download(url: str, dest: Path) -> bool:
 
 
 def ytdlp_download(url: str, dest: Path, max_height: int = 720) -> bool:
-    if dest.exists():
-        dest.unlink()
-    fmt = (
-        f"bv*[height<={max_height}][ext=mp4]+ba[ext=m4a]/"
-        f"b[height<={max_height}][ext=mp4]/"
-        f"bv*[height<={max_height}]+ba/b[height<={max_height}]/b"
-    )
-    cmd = [
-        "yt-dlp", "--no-playlist", "--retries", "10", "--fragment-retries", "20",
-        "--socket-timeout", "30", "--add-header", f"Referer:{REFERER}",
-        "--user-agent", UA, "-f", fmt, "--merge-output-format", "mp4",
-        "-o", str(dest), url,
+    formats = [
+        f"bv*[height<={max_height}][ext=mp4]+ba[ext=m4a]/b[height<={max_height}][ext=mp4]/"
+        f"bv*[height<={max_height}]+ba/b[height<={max_height}]/b",
+        f"best[height<={max_height}]/best",
     ]
-    log("+", " ".join(cmd))
-    r = subprocess.run(cmd)
-    if r.returncode == 0 and dest.exists() and dest.stat().st_size > 1_000_000:
-        return True
-    log(f"yt-dlp failed rc={r.returncode} size={dest.stat().st_size if dest.exists() else 0}")
+    for fmt in formats:
+        if dest.exists():
+            dest.unlink()
+        cmd = [
+            "yt-dlp", "--no-playlist", "--retries", "10", "--fragment-retries", "20",
+            "--socket-timeout", "30", "--add-header", f"Referer:{REFERER}",
+            "--user-agent", UA, "-f", fmt, "--merge-output-format", "mp4",
+            "-o", str(dest), url,
+        ]
+        log("+", " ".join(cmd))
+        r = subprocess.run(cmd)
+        if r.returncode == 0 and dest.exists() and dest.stat().st_size > 1_000_000:
+            return True
+        log(f"yt-dlp failed rc={r.returncode} size={dest.stat().st_size if dest.exists() else 0}")
     return False
 
 
@@ -116,7 +117,7 @@ def download(url: str, dest: Path, max_height: int) -> None:
     if not url:
         return
     url = resolve_sources(url, max_height)
-    is_direct = ".mp4" in url.lower() and "ok.ru" not in url
+    is_direct = ".mp4" in url.lower() and "ok.ru" not in url and "m3u8" not in url.lower()
     ok = False
     if is_direct:
         ok = curl_download(url, dest)
@@ -175,10 +176,6 @@ def upload(path: Path, caption: str) -> dict:
     return {"ok": True, "message_id": res.get("message_id"), "file_id": (res.get("video") or {}).get("file_id")}
 
 
-def notify_subscribers(series: dict, episode: dict) -> None:
-    subs = asyncio.get_event_loop() if False else None  # placeholder never used
-
-
 def send_notifications(series_title: str, episode_number: int, episode_id: int, subs: list[int]) -> tuple[int, int]:
     text = f"🔔 حلقة جديدة من «{html.escape(series_title)}»: الحلقة {episode_number}"
     keyboard = {
@@ -230,6 +227,7 @@ async def register_and_notify(series_id: int, episode_number: int, results: list
     series = await db.get_series(series_id)
     rows = await db.episodes_by_number(series_id, episode_number)
     existing = {r["quality"]: r for r in rows}
+    existed_before = any(r.get("deleted_at") is None for r in rows)
     added = []
     for res in results:
         q = res["quality"]
@@ -249,10 +247,12 @@ async def register_and_notify(series_id: int, episode_number: int, results: list
         )
         added.append(ep)
         log(f"registered quality {q} episode_id={ep['id']} message_id={ep['source_message_id']}")
-    if added and series and series.get("is_active"):
+    if added and not existed_before and series and series.get("is_active"):
         subs = await db.list_subscribers(series_id)
         sent, failed = send_notifications(series["title"], episode_number, int(added[0]["id"]), subs)
         log(f"subscriber notifications: sent={sent} failed={failed} total={len(subs)}")
+    elif added and existed_before:
+        log("episode already existed with another quality; skipping subscriber notification")
     rows = await db.episodes_by_number(series_id, episode_number)
     summary = [
         {
