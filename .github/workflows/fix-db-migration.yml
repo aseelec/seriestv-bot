@@ -1,0 +1,34 @@
+name: Fix db migration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/db.py")
+          s = p.read_text(encoding="utf-8")
+          old = '        finally:\n            await self._conn.execute("PRAGMA foreign_keys=ON")\n'
+          new = old + '        cur = await self._conn.execute("PRAGMA table_info(episodes)")\n        cols = {row["name"] for row in await cur.fetchall()}\n        await cur.close()\n        if "thumbnail" not in cols:\n            await self._conn.execute("ALTER TABLE episodes ADD COLUMN thumbnail TEXT")\n            await self._conn.commit()\n'
+          if old not in s:
+              raise SystemExit("anchor not found")
+          s = s.replace(old, new, 1)
+          p.write_text(s, encoding="utf-8")
+          print("patched db.py")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseelesportsclub@gmail.com"
+          git add app/db.py
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Migrate legacy sqlite episodes table with thumbnail column"
+          git push
