@@ -229,7 +229,7 @@ def main() -> None:
     episode_number = int(os.environ["EPISODE_NUMBER"])
     tmp = Path(os.environ.get("EP_DIR") or "/tmp/tg_ep")
     tmp.mkdir(parents=True, exist_ok=True)
-    os.chmod(tmp, 0o755)
+    log("episode dir:", tmp, oct(tmp.stat().st_mode & 0o777))
 
     jobs = []
     if os.environ.get("EP_URL_720"):
