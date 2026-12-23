@@ -9,9 +9,9 @@ SERIES_MARKER_RE = re.compile(
     r"#\s*(?:s|س)\s*(\d+)(?:\s*(?:e|ep|ح)?\s*[-_:]?\s*(\d+))?",
     re.IGNORECASE,
 )
-QUALITY_RE = re.compile(r"[\s_\-:]*(?<!\d)(480|720)\s*p?(?!\d)", re.IGNORECASE)
+QUALITY_RE = re.compile(r"[\s_\-:]*(?<!\d)(1080|720|480)\s*p?(?!\d)", re.IGNORECASE)
 DEFAULT_QUALITY = "720"
-KNOWN_QUALITIES = ("720", "480")
+KNOWN_QUALITIES = ("1080", "720", "480")
 
 T = TypeVar("T")
 
@@ -51,7 +51,7 @@ def parse_series_marker(caption: str | None) -> tuple[int | None, int | None]:
 
 
 def parse_quality(caption: str | None) -> str:
-    """Read 720/480 from a caption (e.g. '480p', '#s2e59_480'); default 720."""
+    """Read 1080/720/480 from a caption or tag message; default 720."""
     if not caption:
         return DEFAULT_QUALITY
     normalized = _normalize_caption(caption)
@@ -61,13 +61,13 @@ def parse_quality(caption: str | None) -> str:
 
 
 def normalize_quality(raw: str | None) -> str | None:
-    """Turn an admin argument like '480' or '480p' into '480'; None if invalid."""
+    """Turn an admin argument like '1080', '720' or '480' into a quality; None if invalid."""
     if raw is None:
         return None
     text = _normalize_caption(str(raw)).strip().lower()
     if not text:
         return None
-    match = re.fullmatch(r"(480|720)\s*p?", text)
+    match = re.fullmatch(r"(1080|720|480)\s*p?", text)
     return match.group(1) if match else None
 
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import html
 import logging
 
@@ -11,6 +10,7 @@ from aiogram.types import (
     Message,
 )
 
+from ..notify import notify_subscribers
 from ..state import AppState
 from ..utils import chunk, clean_caption, extract_media, parse_quality, parse_series_marker
 
@@ -19,35 +19,6 @@ log = logging.getLogger(__name__)
 
 def build_channel_router(state: AppState) -> Router:
     router = Router(name="channel")
-
-    async def notify_subscribers(series: dict, episode: dict) -> None:
-        """Tell everyone following the series that a new episode is up."""
-        subscribers = await state.db.list_subscribers(int(series["id"]))
-        if not subscribers:
-            return
-        episode_number = episode["episode_number"]
-        text = (
-            f"🔔 حلقة جديدة من «{html.escape(series['title'])}»: "
-            f"الحلقة {episode_number}"
-        )
-        keyboard = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text=f"▶️ الحلقة {episode_number}",
-                        callback_data=f"ep:{episode['id']}",
-                    )
-                ]
-            ]
-        )
-        # Pace the broadcast and serialize it so concurrent channel posts cannot
-        # race on each user's list message or trip Telegram's flood limit.
-        async with state.notify_lock:
-            for user_id in subscribers:
-                sent = await state.send_list_message(user_id, text, reply_markup=keyboard)
-                if sent is None:
-                    log.info("notify failed user=%s series=%s", user_id, series["id"])
-                await asyncio.sleep(0.05)
 
     @router.channel_post()
     async def on_channel_post(message: Message) -> None:
@@ -114,7 +85,7 @@ def build_channel_router(state: AppState) -> Router:
                 f"«{html.escape(series['title'])}» (ID <code>{series['id']}</code>) ✅{hidden_note}"
             )
             if series["is_active"] and not existed_before:
-                state.track_task(notify_subscribers(series, episode))
+                state.track_task(notify_subscribers(state, series, episode))
             return
 
         # No marker at all: remember the post and let an admin pick its series.

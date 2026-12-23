@@ -26,23 +26,33 @@ class QualityParsingTest(unittest.TestCase):
         self.assertEqual(parse_quality("#s2e59_480"), "480")
         self.assertEqual(parse_quality("#s2e59-480"), "480")
         self.assertEqual(parse_quality("#s2e59 720p"), "720")
+        self.assertEqual(parse_quality("#s2e59 1080"), "1080")
+        self.assertEqual(parse_quality("#s2e59 1080p"), "1080")
+        self.assertEqual(parse_quality("#s2e59_1080"), "1080")
+        self.assertEqual(parse_quality("#s2e59 جودة 1080"), "1080")
         self.assertEqual(parse_quality("الحلقة 59 #s2e59 480p"), "480")
-        self.assertEqual(parse_quality("#s2e59 جودة 480"), "480")
         self.assertEqual(parse_quality("#s2e٥٩ ٤٨٠p"), "480")
+        self.assertEqual(parse_quality("#s2e٥٩ ١٠٨٠"), "1080")
 
-    def test_episode_number_480_is_not_quality(self) -> None:
+    def test_episode_number_is_not_quality(self) -> None:
         self.assertEqual(parse_quality("#s2e480"), "720")
         self.assertEqual(parse_series_marker("#s2e480"), (2, 480))
+        self.assertEqual(parse_quality("#s2e1080"), "720")
+        self.assertEqual(parse_series_marker("#s2e1080"), (2, 1080))
 
     def test_marker_with_quality_suffix(self) -> None:
         self.assertEqual(parse_series_marker("#s2e59 480p"), (2, 59))
         self.assertEqual(parse_series_marker("#s2e59_480"), (2, 59))
         self.assertEqual(parse_series_marker("#s3e1-720"), (3, 1))
+        self.assertEqual(parse_series_marker("#s2e59 1080"), (2, 59))
 
     def test_normalize_quality(self) -> None:
         self.assertEqual(normalize_quality("480"), "480")
         self.assertEqual(normalize_quality("480p"), "480")
         self.assertEqual(normalize_quality("720P"), "720")
+        self.assertEqual(normalize_quality("1080"), "1080")
+        self.assertEqual(normalize_quality("1080p"), "1080")
+        self.assertEqual(normalize_quality("1080P"), "1080")
         self.assertIsNone(normalize_quality("360"))
         self.assertIsNone(normalize_quality("عنوان"))
         self.assertIsNone(normalize_quality(""))
@@ -50,6 +60,8 @@ class QualityParsingTest(unittest.TestCase):
     def test_clean_caption_drops_quality(self) -> None:
         self.assertEqual(clean_caption("#s2e59 480p الحلقة 59"), "الحلقة 59")
         self.assertEqual(clean_caption("#s2e59_480"), "")
+        self.assertEqual(clean_caption("#s2e59 1080p الحلقة 59"), "الحلقة 59")
+        self.assertEqual(clean_caption("#s2e59 1080"), "")
 
 
 class QualityDatabaseTest(unittest.IsolatedAsyncioTestCase):
@@ -121,6 +133,41 @@ class QualityDatabaseTest(unittest.IsolatedAsyncioTestCase):
         remaining = await self.db.list_active_qualities(series_id, 59)
         self.assertEqual([r["quality"] for r in remaining], ["480"])
         self.assertEqual(await self.db.series_qualities(series_id), ["480"])
+
+    async def test_three_qualities_with_1080(self) -> None:
+        series_id = await self.db.create_series("حب اسود")
+        await self._add(series_id, 59, "480", 1)
+        await self._add(series_id, 59, "720", 2)
+        await self._add(series_id, 59, "1080", 3)
+
+        active = await self.db.list_active_qualities(series_id, 59)
+        self.assertEqual([r["quality"] for r in active], ["1080", "720", "480"])
+        self.assertEqual(await self.db.series_qualities(series_id), ["1080", "720", "480"])
+        choices = await self.db.list_episode_numbers(series_id)
+        self.assertEqual(choices[0]["qualities"], ["1080", "720", "480"])
+        default_pick = await self.db.get_episode_by_number(series_id, 59)
+        assert default_pick is not None
+        self.assertEqual(default_pick["quality"], "1080")
+
+        episode = {
+            "id": 1,
+            "series_id": series_id,
+            "episode_number": 59,
+            "series_title": "حب اسود",
+        }
+        _, keyboard = _quality_screen(episode, active)
+        self.assertEqual(
+            [b.text for b in keyboard.inline_keyboard[0]], ["1080", "720", "480"]
+        )
+
+        # With only two qualities available, only those two buttons appear.
+        gone = await self.db.get_episode_by_number(series_id, 59, "1080")
+        assert gone is not None
+        await self.db.delete_episode(int(gone["id"]))
+        two = await self.db.list_active_qualities(series_id, 59)
+        self.assertEqual([r["quality"] for r in two], ["720", "480"])
+        _, keyboard2 = _quality_screen(episode, two)
+        self.assertEqual([b.text for b in keyboard2.inline_keyboard[0]], ["720", "480"])
 
     async def test_episodes_by_number_filter(self) -> None:
         series_id = await self.db.create_series("سكرة الحب")

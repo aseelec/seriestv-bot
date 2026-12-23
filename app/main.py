@@ -18,6 +18,7 @@ from .db import Database
 from .gate import AllowAllGate
 from .guards import PrivateChatsOnly
 from .handlers.admin import build_admin_router
+from .handlers.admin_tags import build_admin_tag_router
 from .handlers.channel import build_channel_router
 from .handlers.user import build_user_router
 from .scheduler import cleanup_expired, scheduler_loop
@@ -49,6 +50,7 @@ def build_dispatcher(state: AppState) -> Dispatcher:
     private_only = PrivateChatsOnly()
     dp.message.outer_middleware(private_only)
     dp.callback_query.outer_middleware(private_only)
+    dp.include_router(build_admin_tag_router(state))
     dp.include_router(build_admin_router(state))
     dp.include_router(build_user_router(state))
     dp.include_router(build_channel_router(state))

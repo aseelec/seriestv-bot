@@ -24,6 +24,23 @@ class DeliveryResult:
     detail: str = ""
 
 
+async def _send_by_file_id(
+    state: AppState, user_id: int, episode: dict, caption: str
+) -> bool:
+    """Fallback when the stored source message is gone but its file_id still works."""
+    file_id = episode.get("file_id")
+    if not file_id:
+        return False
+    media_type = str(episode.get("media_type") or "video")
+    if media_type == "animation":
+        await state.bot.send_animation(chat_id=user_id, animation=file_id, caption=caption)
+    elif media_type == "document":
+        await state.bot.send_document(chat_id=user_id, document=file_id, caption=caption)
+    else:
+        await state.bot.send_video(chat_id=user_id, video=file_id, caption=caption)
+    return True
+
+
 async def deliver_episode(state: AppState, user_id: int, episode: dict) -> DeliveryResult:
     """Send one episode to a user. The only path that sends video to users."""
     if episode.get("deleted_at") or parse_iso(episode["expires_at"]) <= utcnow():
@@ -47,7 +64,19 @@ async def deliver_episode(state: AppState, user_id: int, episode: dict) -> Deliv
     except TelegramBadRequest as exc:
         text = str(exc).lower()
         if "message to copy not found" in text or "message_id_invalid" in text:
-            # The source post was removed from the channel by hand.
+            # The source post was removed by hand. Try the stored file_id first
+            # (for admin-chat uploads where the source message may be cleared).
+            try:
+                if await _send_by_file_id(state, user_id, episode, caption):
+                    await state.db.record_delivery(user_id, int(episode["id"]))
+                    return DeliveryResult(True, "sent")
+            except TelegramAPIError as fallback_exc:
+                log.warning(
+                    "file_id fallback failed user=%s episode=%s: %s",
+                    user_id,
+                    episode["id"],
+                    fallback_exc,
+                )
             await state.db.mark_episode_deleted(int(episode["id"]), False)
             return DeliveryResult(False, "missing", str(exc))
         log.warning(
