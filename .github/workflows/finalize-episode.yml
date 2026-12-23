@@ -1,0 +1,53 @@
+name: Finalize episode
+
+on:
+  workflow_dispatch:
+    inputs:
+      series_id:
+        required: true
+        type: string
+      episode_number:
+        required: true
+        type: string
+      quality:
+        required: true
+        type: string
+      message_id:
+        required: true
+        type: string
+      file_id:
+        required: false
+        type: string
+        default: ""
+      caption:
+        required: false
+        type: string
+        default: ""
+      delete_message_ids:
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests asyncpg aiosqlite
+      - name: Finalize
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SERIES_ID: ${{ inputs.series_id }}
+          EPISODE_NUMBER: ${{ inputs.episode_number }}
+          QUALITY: ${{ inputs.quality }}
+          MESSAGE_ID: ${{ inputs.message_id }}
+          FILE_ID: ${{ inputs.file_id }}
+          CAPTION: ${{ inputs.caption }}
+          DELETE_MESSAGE_IDS: ${{ inputs.delete_message_ids }}
+        run: python scripts/finalize_episode.py
