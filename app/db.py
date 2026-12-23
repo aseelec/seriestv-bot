@@ -239,6 +239,16 @@ def _pg_is_connection_error(exc: BaseException, asyncpg_mod: Any) -> bool:
     return bool(classes) and isinstance(exc, tuple(classes))
 
 
+class _NoLock:
+    """No-op stand-in for the SQLite write lock when Postgres handles concurrency."""
+
+    async def __aenter__(self) -> "_NoLock":
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+
 class Database:
     """Async database layer. Uses Postgres (DATABASE_URL) when set, SQLite otherwise."""
 
@@ -248,7 +258,11 @@ class Database:
         self.is_postgres = self.url.startswith(("postgres://", "postgresql://"))
         self._conn: aiosqlite.Connection | None = None
         self._pool: Any = None
-        self._write_lock = asyncio.Lock()
+        # SQLite has one connection, so writes are serialized. Postgres has a
+        # connection pool and handles concurrent writes itself: a global write
+        # lock here queued every user behind the slowest remote query and made
+        # the bot back up for many minutes at peak load.
+        self._write_lock = _NoLock() if self.is_postgres else asyncio.Lock()
         self._connect_lock = asyncio.Lock()
 
     @property
@@ -344,8 +358,8 @@ class Database:
                 dsn=dsn,
                 ssl=sslmode,
                 min_size=0,
-                max_size=4,
-                max_inactive_connection_lifetime=30,
+                max_size=10,
+                max_inactive_connection_lifetime=60,
                 command_timeout=30,
                 statement_cache_size=0,
                 timeout=30,

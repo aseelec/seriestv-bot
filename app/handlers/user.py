@@ -5,7 +5,7 @@ import logging
 import time
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     CallbackQuery,
@@ -21,6 +21,24 @@ from ..utils import chunk
 
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
+
+
+async def _safe_answer(
+    callback: CallbackQuery, text: str | None = None, *, show_alert: bool = False
+) -> None:
+    """Answer a button tap; a stale or already-answered tap must never abort the flow."""
+    try:
+        await callback.answer(text, show_alert=show_alert)
+    except TelegramAPIError as exc:
+        log.info("callback answer failed: %s", exc)
+
+
+async def _safe_reply(message: Message, text: str) -> None:
+    """Reply to the tapped message without failing when the user blocked the bot."""
+    try:
+        await message.answer(text, link_preview_options=NO_PREVIEW)
+    except TelegramAPIError as exc:
+        log.info("could not reply to chat %s: %s", message.chat.id, exc)
 
 # نص الترحيب الذي اختاره همام لرسالة /start — يُستخدم حرفياً.
 WELCOME_TEXT = (
@@ -129,6 +147,9 @@ async def _show_list_screen(
             return
         else:
             raise
+    except TelegramAPIError as exc:
+        log.info("could not edit list screen chat=%s: %s", message.chat.id, exc)
+        return
     await state.adopt_list_message(message.chat.id, message.message_id)
 
 
@@ -152,48 +173,36 @@ def build_user_router(state: AppState) -> Router:
 
     async def deliver_from_callback(callback: CallbackQuery, episode: dict) -> None:
         if callback.from_user is None or not isinstance(callback.message, Message):
-            await callback.answer()
+            await _safe_answer(callback)
             return
         user_id = callback.from_user.id
         key = (user_id, int(episode["id"]))
         now = time.monotonic()
         if now - state.recent_deliveries.get(key, -999.0) < 4.0:
-            await callback.answer("جاري الإرسال...")
+            await _safe_answer(callback, "جاري الإرسال...")
             return
         state.recent_deliveries[key] = now
         if len(state.recent_deliveries) > 5000:
             state.recent_deliveries.clear()
 
-        await callback.answer()
+        await _safe_answer(callback)
         try:
             result = await deliver_episode(state, user_id, episode)
         except Exception:  # noqa: BLE001 - never leave the tap without a reply
             log.exception(
                 "delivery crashed user=%s episode=%s", user_id, episode.get("id")
             )
-            await callback.message.answer(
-                "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.",
-                link_preview_options=NO_PREVIEW,
-            )
+            await _safe_reply(callback.message, "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.")
             return
         if result.ok:
             # نص رسالة ما بعد الحلقة الذي اختاره همام — حرفيًا في رسالة واحدة.
-            await callback.message.answer(
-                "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية",
-                link_preview_options=NO_PREVIEW,
-            )
+            await _safe_reply(callback.message, "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية")
             # المستخدم راح يرجع بـ/start: امسح رسالة قائمة الحلقات (الأزرار).
             await state.clear_list_message(user_id, callback.message.message_id)
         elif result.reason in ("expired", "missing"):
-            await callback.message.answer(
-                "انتهت صلاحية هذي الحلقة أو انحذفت. اختر حلقة ثانية.",
-                link_preview_options=NO_PREVIEW,
-            )
+            await _safe_reply(callback.message, "انتهت صلاحية هذي الحلقة أو انحذفت. اختر حلقة ثانية.")
         else:
-            await callback.message.answer(
-                "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.",
-                link_preview_options=NO_PREVIEW,
-            )
+            await _safe_reply(callback.message, "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.")
 
     @router.message(CommandStart())
     async def cmd_start(message: Message) -> None:
@@ -211,7 +220,7 @@ def build_user_router(state: AppState) -> Router:
 
     @router.callback_query(F.data == "menu")
     async def cb_menu(callback: CallbackQuery) -> None:
-        await callback.answer()
+        await _safe_answer(callback)
         if not isinstance(callback.message, Message):
             return
         series = await state.db.list_series(active_only=True)
@@ -233,41 +242,41 @@ def build_user_router(state: AppState) -> Router:
     @router.callback_query(F.data.startswith("series:"))
     async def cb_series(callback: CallbackQuery) -> None:
         if not isinstance(callback.message, Message) or callback.from_user is None:
-            await callback.answer()
+            await _safe_answer(callback)
             return
         try:
             series_id = int((callback.data or "").split(":", 1)[1])
         except (IndexError, ValueError):
-            await callback.answer()
+            await _safe_answer(callback)
             return
 
         series = await state.db.get_series(series_id)
         if not series or not series["is_active"]:
-            await callback.answer("المسلسل غير متاح", show_alert=True)
+            await _safe_answer(callback, "المسلسل غير متاح", show_alert=True)
             return
 
         text, keyboard = await _series_screen(state, callback.from_user.id, series)
-        await callback.answer()
+        await _safe_answer(callback)
         await _show_list_screen(state, callback, text, keyboard)
 
     @router.callback_query(F.data.startswith("notify:"))
     async def cb_notify(callback: CallbackQuery) -> None:
         if not isinstance(callback.message, Message) or callback.from_user is None:
-            await callback.answer()
+            await _safe_answer(callback)
             return
         try:
             series_id = int((callback.data or "").split(":", 1)[1])
         except (IndexError, ValueError):
-            await callback.answer()
+            await _safe_answer(callback)
             return
 
         series = await state.db.get_series(series_id)
         if not series or not series["is_active"]:
-            await callback.answer("المسلسل غير متاح", show_alert=True)
+            await _safe_answer(callback, "المسلسل غير متاح", show_alert=True)
             return
 
         subscribed = await state.db.toggle_subscription(callback.from_user.id, series_id)
-        await callback.answer(
+        await _safe_answer(callback, 
             "🔔 تم تفعيل إشعارات الحلقات الجديدة"
             if subscribed
             else "🔕 تم إلغاء إشعارات هذا المسلسل"
@@ -278,12 +287,12 @@ def build_user_router(state: AppState) -> Router:
     @router.callback_query(F.data.startswith("ep:"))
     async def cb_episode(callback: CallbackQuery) -> None:
         if not isinstance(callback.message, Message) or callback.from_user is None:
-            await callback.answer()
+            await _safe_answer(callback)
             return
         try:
             episode_id = int((callback.data or "").split(":", 1)[1])
         except (IndexError, ValueError):
-            await callback.answer()
+            await _safe_answer(callback)
             return
 
         episode = await state.db.get_episode(episode_id)
@@ -292,18 +301,18 @@ def build_user_router(state: AppState) -> Router:
             or episode["deleted_at"] is not None
             or not episode.get("series_active", 1)
         ):
-            await callback.answer("الحلقة غير متاحة", show_alert=True)
+            await _safe_answer(callback, "الحلقة غير متاحة", show_alert=True)
             return
 
         qualities = await state.db.list_active_qualities(
             int(episode["series_id"]), int(episode["episode_number"])
         )
         if not qualities:
-            await callback.answer("الحلقة غير متاحة", show_alert=True)
+            await _safe_answer(callback, "الحلقة غير متاحة", show_alert=True)
             return
 
         if len(qualities) > 1:
-            await callback.answer()
+            await _safe_answer(callback)
             text, keyboard = _quality_screen(episode, qualities)
             await _show_list_screen(state, callback, text, keyboard)
             return
@@ -313,12 +322,12 @@ def build_user_router(state: AppState) -> Router:
     @router.callback_query(F.data.startswith("q:"))
     async def cb_quality(callback: CallbackQuery) -> None:
         if not isinstance(callback.message, Message) or callback.from_user is None:
-            await callback.answer()
+            await _safe_answer(callback)
             return
         try:
             episode_id = int((callback.data or "").split(":", 1)[1])
         except (IndexError, ValueError):
-            await callback.answer()
+            await _safe_answer(callback)
             return
 
         episode = await state.db.get_episode(episode_id)
@@ -327,7 +336,7 @@ def build_user_router(state: AppState) -> Router:
             or episode["deleted_at"] is not None
             or not episode.get("series_active", 1)
         ):
-            await callback.answer("الحلقة غير متاحة", show_alert=True)
+            await _safe_answer(callback, "الحلقة غير متاحة", show_alert=True)
             return
 
         await deliver_from_callback(callback, episode)
