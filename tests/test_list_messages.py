@@ -30,7 +30,7 @@ class FakeBot:
     async def delete_message(self, chat_id: int, message_id: int) -> None:
         if message_id in self.refuse_delete:
             raise TelegramBadRequest(
-                method=DeleteMessage(message_id=message_id),
+                method=DeleteMessage(chat_id=chat_id, message_id=message_id),
                 message="Bad Request: message to delete not found",
             )
         self.deleted.append((chat_id, message_id))
