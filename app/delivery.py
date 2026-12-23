@@ -12,6 +12,11 @@ from .db import parse_iso, utcnow
 log = logging.getLogger(__name__)
 
 
+def episode_caption(episode_number: int) -> str:
+    """Caption sent with the episode instead of the channel post caption."""
+    return f"تفضل الحلقة {episode_number} 🌹"
+
+
 @dataclass(frozen=True)
 class DeliveryResult:
     ok: bool
@@ -30,11 +35,14 @@ async def deliver_episode(state: AppState, user_id: int, episode: dict) -> Deliv
     if not allowed:
         return DeliveryResult(False, "not_allowed")
 
+    caption = episode_caption(int(episode["episode_number"]))
+
     try:
         await state.bot.copy_message(
             chat_id=user_id,
             from_chat_id=int(episode["source_chat_id"]),
             message_id=int(episode["source_message_id"]),
+            caption=caption,
         )
     except TelegramBadRequest as exc:
         text = str(exc).lower()
