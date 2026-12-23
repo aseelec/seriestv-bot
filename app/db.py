@@ -31,7 +31,6 @@ CREATE TABLE IF NOT EXISTS episodes (
     source_chat_id INTEGER NOT NULL,
     source_message_id INTEGER NOT NULL,
     file_id TEXT,
-    thumbnail TEXT,
     media_type TEXT NOT NULL DEFAULT 'video',
     added_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
@@ -167,7 +166,7 @@ CREATE TABLE IF NOT EXISTS list_messages (
 MIGRATIONS_PG = (
     "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS quality TEXT NOT NULL DEFAULT '720'",
     "ALTER TABLE episodes DROP CONSTRAINT IF EXISTS episodes_series_id_episode_number_key",
-    "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS thumbnail TEXT",
+    "ALTER TABLE episodes DROP COLUMN IF EXISTS thumbnail",
 )
 
 INDEXES_PG = """
@@ -293,9 +292,6 @@ class Database:
         cur = await self._conn.execute("PRAGMA table_info(episodes)")
         columns = {row["name"] for row in await cur.fetchall()}
         await cur.close()
-        if "thumbnail" not in columns:
-            await self._conn.execute("ALTER TABLE episodes ADD COLUMN thumbnail TEXT")
-            await self._conn.commit()
         if "quality" in columns:
             return
         await self._conn.execute("PRAGMA foreign_keys=OFF")
@@ -332,12 +328,6 @@ class Database:
             )
         finally:
             await self._conn.execute("PRAGMA foreign_keys=ON")
-        cur = await self._conn.execute("PRAGMA table_info(episodes)")
-        cols = {row["name"] for row in await cur.fetchall()}
-        await cur.close()
-        if "thumbnail" not in cols:
-            await self._conn.execute("ALTER TABLE episodes ADD COLUMN thumbnail TEXT")
-            await self._conn.commit()
 
     async def _connect_postgres(self) -> None:
         try:
@@ -557,7 +547,6 @@ class Database:
         media_type: str,
         ttl_days: int,
         quality: str = DEFAULT_QUALITY,
-        thumbnail: str | None = None,
     ) -> dict:
         now = utcnow()
         expires = now + timedelta(days=ttl_days)
@@ -565,12 +554,11 @@ class Database:
         async with self._write_lock:
             await self._run(
                 "INSERT INTO episodes (series_id, episode_number, quality, title, source_chat_id, "
-                "source_message_id, file_id, thumbnail, media_type, added_at, expires_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "source_message_id, file_id, media_type, added_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(series_id, episode_number, quality) DO UPDATE SET "
                 "title = excluded.title, source_chat_id = excluded.source_chat_id, "
                 "source_message_id = excluded.source_message_id, file_id = excluded.file_id, "
-                "thumbnail = COALESCE(excluded.thumbnail, episodes.thumbnail), "
                 "media_type = excluded.media_type, added_at = excluded.added_at, "
                 "expires_at = excluded.expires_at, deleted_at = NULL, deleted_from_channel = 0",
                 (
@@ -581,7 +569,6 @@ class Database:
                     source_chat_id,
                     source_message_id,
                     file_id,
-                    thumbnail,
                     media_type,
                     to_iso(now),
                     to_iso(expires),
@@ -708,15 +695,6 @@ class Database:
                 "DELETE FROM episodes WHERE id = ?", (episode_id,)
             )
         return {"episodes": int(episodes or 0), "deliveries": int(deliveries or 0)}
-
-    async def set_episode_thumbnail(self, episode_id: int, thumbnail: str) -> bool:
-        """Set or replace the custom cover photo (file_id) of one episode."""
-        async with self._write_lock:
-            changed = await self._run(
-                "UPDATE episodes SET thumbnail = ? WHERE id = ?",
-                (thumbnail, episode_id),
-            )
-        return changed > 0
 
     # ---- deliveries -----------------------------------------------------
 

@@ -6,8 +6,6 @@ Runs inside GitHub Actions with:
   EP_URL_720, EP_CAPTION_720, EP_URL_480, EP_CAPTION_480, SERIES_ID, EPISODE_NUMBER (env)
 
 Uses a local Bot API server on 127.0.0.1:8081 (--local) so videos over 50 MB can be sent.
-Extracts a clear frame (about 10% into the video) as a 320x180 JPEG thumbnail (<200 KB) and
-sends it with the video so forwarded posts show a good preview instead of a blurry first frame.
 Because Telegram does not deliver channel_post updates for a bot's own channel posts, the
 script registers the episode row in the DB itself and sends the subscriber notification
 (the same text/button the bot uses when it sees a new channel post).
@@ -146,32 +144,9 @@ def download(url: str, dest: Path, max_height: int) -> None:
     log(f"downloaded {dest} ({dest.stat().st_size / 1e6:.1f} MB)")
 
 
-def make_thumb(path: Path, dur: int) -> Path | None:
-    """Extract a clear frame ~10% into the video as a 320x180 JPEG under 200 KB."""
-    thumb = path.with_suffix(".thumb.jpg")
-    ss = max(1, min(int((dur or 60) * 0.1), 300))
-    for w, h, q in ((320, 180, "4"), (320, 180, "8"), (160, 90, "8")):
-        cmd = [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-ss", str(ss), "-i", str(path), "-frames:v", "1",
-            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black",
-            "-q:v", q, str(thumb),
-        ]
-        subprocess.run(cmd)
-        if thumb.exists() and 0 < thumb.stat().st_size <= 200_000:
-            log(f"thumbnail {thumb.name} {w}x{h} {thumb.stat().st_size} bytes at {ss}s")
-            return thumb
-    if thumb.exists():
-        log(f"thumbnail too large ({thumb.stat().st_size} bytes); sending without")
-    else:
-        log("thumbnail generation failed; sending without")
-    return None
-
-
 def upload(path: Path, caption: str) -> dict:
     w, h, dur = probe(path)
     log(f"uploading {path.name} {w}x{h} {dur}s caption={caption!r}")
-    thumb = make_thumb(path, dur)
     url = f"{LOCAL_API}/bot{TOKEN}/sendVideo"
     data = {
         "chat_id": CHANNEL_ID,
@@ -182,8 +157,6 @@ def upload(path: Path, caption: str) -> dict:
         "duration": str(dur),
         "video": f"file://{path}",
     }
-    if thumb:
-        data["thumbnail"] = f"file://{thumb}"
     r = requests.post(url, data=data, timeout=3600)
     log("sendVideo status", r.status_code)
     try:
@@ -206,8 +179,6 @@ def upload(path: Path, caption: str) -> dict:
         files = {"video": (path.name, f, "video/mp4")}
         keep = ("chat_id", "caption", "supports_streaming", "width", "height", "duration")
         data2 = {k: v for k, v in data.items() if k in keep}
-        if thumb:
-            files["thumbnail"] = (thumb.name, open(thumb, "rb"), "image/jpeg")
         r2 = requests.post(url, data=data2, files=files, timeout=3600)
     log("sendVideo (multipart) status", r2.status_code)
     j2 = r2.json()

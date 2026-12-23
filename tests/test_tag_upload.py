@@ -3,8 +3,9 @@ import unittest
 from types import SimpleNamespace
 
 from app.db import Database
+from app.handlers.admin import admin_help_text
 from app.handlers.admin_tags import (
-    AdminMediaTagFilter,
+    AdminMediaFilter,
     HasSeriesTag,
     build_admin_tag_router,
 )
@@ -66,10 +67,14 @@ class TagUploadTest(unittest.IsolatedAsyncioTestCase):
         self.state = AppState(settings=settings, db=Database(":memory:"), bot=self.bot)
         await self.state.db.connect()
         self.series_id = await self.state.db.create_series("حب اسود")
+        await self.state.db.create_series("سكرة الحب")
         router = build_admin_tag_router(self.state)
         self.handlers = {
             handler.callback.__name__: handler.callback
             for handler in router.message.handlers
+        }
+        self.handler_names = {
+            handler.callback.__name__ for handler in router.message.handlers
         }
 
     async def asyncTearDown(self) -> None:
@@ -114,6 +119,7 @@ class TagUploadTest(unittest.IsolatedAsyncioTestCase):
             file_id="vid1080",
         )
         self.assertTrue(any("الحلقة 59 بجودة 1080p" in a for a in media.answers))
+        self.assertFalse(any("مصغّرة" in a or "/skip" in a for a in media.answers))
         self.assertNotIn(99, self.state.pending_add)
 
         episode = await self.state.db.get_episode_by_number(self.series_id, 59)
@@ -134,6 +140,29 @@ class TagUploadTest(unittest.IsolatedAsyncioTestCase):
         episode = await self.state.db.get_episode_by_number(self.series_id, 5)
         assert episode is not None
         self.assertEqual(episode["quality"], "1080")
+
+    async def test_forwarded_video_with_original_caption_saved_immediately(self) -> None:
+        media = await self._send_media(
+            message_id=720,
+            caption="حب اسود | حـ 59 | 1080p FHD",
+            file_id="vid_orig",
+        )
+        self.assertTrue(any("الحلقة 59 بجودة 1080p" in a for a in media.answers))
+        self.assertFalse(any("مصغّرة" in a or "/skip" in a for a in media.answers))
+        episode = await self.state.db.get_episode_by_number(self.series_id, 59)
+        assert episode is not None
+        self.assertEqual(episode["quality"], "1080")
+        self.assertEqual(episode["source_message_id"], 720)
+        self.assertEqual(episode["file_id"], "vid_orig")
+
+    async def test_forwarded_video_with_tag_caption_defaults_to_720(self) -> None:
+        media = await self._send_media(
+            message_id=721, caption=f"#s{self.series_id}e7", file_id="vid720"
+        )
+        self.assertTrue(any("الحلقة 7 بجودة 720p" in a for a in media.answers))
+        episode = await self.state.db.get_episode_by_number(self.series_id, 7)
+        assert episode is not None
+        self.assertEqual(episode["quality"], "720")
 
     async def test_document_upload_uses_default_quality(self) -> None:
         await self._send_text(f"#s{self.series_id}e6")
@@ -164,6 +193,10 @@ class TagUploadTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(99, self.state.pending_add)
         self.assertIn("ما في مسلسل", message.answers[-1])
 
+    async def test_unknown_series_caption_video_replies(self) -> None:
+        media = await self._send_media(message_id=722, caption="#s99e59 720", file_id="v")
+        self.assertIn("ما في مسلسل", media.answers[-1])
+
     async def test_three_then_two_quality_screen_and_notifications(self) -> None:
         subscriber = 555
         await self.state.db.toggle_subscription(subscriber, self.series_id)
@@ -174,7 +207,6 @@ class TagUploadTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(notified), 1)
         self.assertIn("حلقة جديدة", notified[0]["text"])
 
-        # Adding a third quality to the same episode does not re-notify.
         self.bot.sent.clear()
         await self._send_text(f"#s{self.series_id}e9 480")
         await self._send_media(message_id=712, file_id="v480")
@@ -188,12 +220,17 @@ class TagUploadTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await tag_filter(FakeMessage(text="مرحبا")))
         self.assertFalse(await tag_filter(FakeMessage(text="/start")))
 
-        media_filter = AdminMediaTagFilter(self.state)
-        self.assertFalse(await media_filter(FakeMessage(video=FakeMedia("v"))))
-        await self._send_text(f"#s{self.series_id}e59 1080")
+        media_filter = AdminMediaFilter(self.state)
         self.assertTrue(await media_filter(FakeMessage(video=FakeMedia("v"))))
         self.state.pending_channel[99] = 1.0
         self.assertFalse(await media_filter(FakeMessage(video=FakeMedia("v"))))
+
+    async def test_no_thumbnail_flow_left(self) -> None:
+        self.assertNotIn("admin_photo", self.handler_names)
+        self.assertNotIn("skip_thumbnail", self.handler_names)
+        help_text = admin_help_text()
+        self.assertNotIn("مصغّرة", help_text)
+        self.assertNotIn("/skip", help_text)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ class AdminHelpTest(unittest.TestCase):
         text = admin_help_text()
         self.assertIn("/delepe", text)
         self.assertIn("رقم_المسلسل رقم_الحلقة", text)
+        self.assertNotIn("مصغّرة", text)
+        self.assertNotIn("/skip", text)
 
     def test_admin_command_menu_has_delepe(self) -> None:
         commands = {c.command for c in ADMIN_COMMANDS}

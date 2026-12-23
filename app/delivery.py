@@ -44,10 +44,8 @@ async def _send_by_file_id(
 async def deliver_episode(state: AppState, user_id: int, episode: dict) -> DeliveryResult:
     """Send one episode to a user. The only path that sends video to users.
 
-    Custom cover photos are applied by the background thumbnail worker (GitHub Actions):
-    it re-uploads the video to the channel together with the 320x180 JPEG (Telegram only
-    honours sendVideo's thumbnail with an actual upload, not with a file_id) and points the
-    episode row at the new channel message. Delivery therefore always copies the source post.
+    Always copies the stored channel post (copy_message) with the episode caption, so the
+    user gets the original video and its original preview.
     """
     if episode.get("deleted_at") or parse_iso(episode["expires_at"]) <= utcnow():
         return DeliveryResult(False, "expired")
