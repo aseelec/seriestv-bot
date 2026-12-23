@@ -1,0 +1,97 @@
+name: Verify episode delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: episode row id
+        required: true
+        type: string
+      chat_id:
+        description: telegram chat id to receive the test video
+        required: true
+        type: string
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q asyncpg
+      - name: Send test video using the fixed delivery path
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          EPISODE_ID: ${{ inputs.episode_id }}
+          CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          python3 - <<'EOF'
+          import asyncio, json, os, urllib.request, urllib.error, uuid, asyncpg
+
+          TOKEN = os.environ['BOT_TOKEN'].strip()
+          API = 'https://api.telegram.org/bot' + TOKEN
+          CHAT_ID = os.environ['CHAT_ID']
+          EP_ID = int(os.environ['EPISODE_ID'])
+
+          async def load_episode():
+              dsn = os.environ['DATABASE_URL'].replace('channel_binding=require&', '').replace('&channel_binding=require', '')
+              conn = await asyncpg.connect(dsn)
+              row = await conn.fetchrow('SELECT id, episode_number, file_id, thumbnail, media_type FROM episodes WHERE id=$1', EP_ID)
+              await conn.close()
+              return dict(row) if row else None
+
+          def api_get(method, params):
+              q = urllib.parse.urlencode(params)
+              with urllib.request.urlopen(API + '/' + method + '?' + q, timeout=60) as r:
+                  return json.loads(r.read().decode())
+
+          def api_send_video(video, caption, thumb_bytes):
+              boundary = '----pally' + uuid.uuid4().hex
+              parts = []
+              for k, v in [('chat_id', CHAT_ID), ('video', video), ('caption', caption)]:
+                  parts.append((
+                      f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n').encode()
+                  )
+              parts.append((
+                  f'--{boundary}\r\nContent-Disposition: form-data; name="thumbnail"; filename="thumb.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode() + thumb_bytes + b'\r\n'
+              )
+              parts.append(f'--{boundary}--\r\n'.encode())
+              body = b''.join(parts)
+              req = urllib.request.Request(API + '/sendVideo', data=body, method='POST', headers={'Content-Type': 'multipart/form-data; boundary=' + boundary})
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          async def main():
+              ep = await load_episode()
+              print('EPISODE', ep)
+              if not ep:
+                  return
+              thumb_bytes = b''
+              if ep.get('thumbnail'):
+                  gf = api_get('getFile', {'file_id': ep['thumbnail']})
+                  print('getFile ok:', gf.get('ok'))
+                  if gf.get('ok'):
+                      fp = gf['result']['file_path']
+                      url = 'https://api.telegram.org/file/bot' + TOKEN + '/' + fp
+                      with urllib.request.urlopen(url, timeout=60) as r:
+                          thumb_bytes = r.read()
+                      print('thumbnail bytes:', len(thumb_bytes))
+              if not ep.get('file_id'):
+                  print('NO FILE_ID')
+                  return
+              status, res = api_send_video(ep['file_id'], f"اختبار زر الجودة — الحلقة {ep['episode_number']} 🌹", thumb_bytes)
+              print('sendVideo status:', status)
+              print('sendVideo result ok:', res.get('ok') if isinstance(res, dict) else res)
+              if isinstance(res, dict) and not res.get('ok'):
+                  print('description:', res.get('description'))
+              elif isinstance(res, dict):
+                  print('message_id:', res.get('result', {}).get('message_id'))
+
+          import urllib.parse
+          asyncio.run(main())
+          EOF
