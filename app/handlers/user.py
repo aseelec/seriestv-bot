@@ -239,6 +239,8 @@ def build_user_router(state: AppState) -> Router:
                 "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الانتقال إلى مسلسل آخر",
                 link_preview_options=NO_PREVIEW,
             )
+            # المستخدم راح يرجع بـ/start: امسح رسالة قائمة الحلقات (الأزرار).
+            await state.clear_list_message(user_id, callback.message.message_id)
         elif result.reason in ("expired", "missing"):
             await callback.message.answer(
                 "انتهت صلاحية هذي الحلقة أو انحذفت. اختر حلقة ثانية.",
