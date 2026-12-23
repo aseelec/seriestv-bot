@@ -332,6 +332,12 @@ class Database:
             )
         finally:
             await self._conn.execute("PRAGMA foreign_keys=ON")
+        cur = await self._conn.execute("PRAGMA table_info(episodes)")
+        cols = {row["name"] for row in await cur.fetchall()}
+        await cur.close()
+        if "thumbnail" not in cols:
+            await self._conn.execute("ALTER TABLE episodes ADD COLUMN thumbnail TEXT")
+            await self._conn.commit()
 
     async def _connect_postgres(self) -> None:
         try:
