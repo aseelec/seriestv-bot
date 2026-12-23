@@ -9,7 +9,7 @@ SERIES_MARKER_RE = re.compile(
     r"#\s*(?:s|س)\s*(\d+)(?:\s*(?:e|ep|ح)?\s*[-_:]?\s*(\d+))?",
     re.IGNORECASE,
 )
-QUALITY_RE = re.compile(r"(?<!\d)(480|720)\s*p?(?!\d)", re.IGNORECASE)
+QUALITY_RE = re.compile(r"[\s_\-:]*(?<!\d)(480|720)\s*p?(?!\d)", re.IGNORECASE)
 DEFAULT_QUALITY = "720"
 KNOWN_QUALITIES = ("720", "480")
 
