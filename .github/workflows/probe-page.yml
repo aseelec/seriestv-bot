@@ -18,20 +18,20 @@ jobs:
         run: |
           curl -sL -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36" "$PAGE_URL" -o page.html
           wc -c page.html
-          python3 - <<'EOF'
-import re, html, os
-h = open('page.html', encoding='utf-8', errors='ignore').read()
-print('TITLE', re.findall(r'<title>(.*?)</title>', h)[:1])
-# print every occurrence of interesting keywords with context
-for kw in ['ok.ru', 'mp4plus', 'mp4', 'm3u8', 'iframe', 'data-src', 'data-url', 'player', 'server', 'video', 'embed', 'cdnz', 'anafast', 'vidoba', 'film77']:
-    idxs = [m.start() for m in re.finditer(re.escape(kw), h, re.I)]
-    print('=== KW', kw, 'count', len(idxs))
-    for i in idxs[:8]:
-        s = h[max(0,i-200):i+300].replace('\n',' ')
-        print('   ...', s[:500])
-print('=== ALL URLS ===')
-urls = sorted(set(re.findall(r'https?://[^"\'<>\\ ]+', h)))
-for u in urls:
-    if any(k in u for k in ['ok.ru','mp4','m3u8','cdn','vid','film','qamar','ajax','api','json','watch','embed']):
-        print(u[:300])
-EOF
+          cat > probe.py <<'PYEOF'
+          import re
+          h = open('page.html', encoding='utf-8', errors='ignore').read()
+          print('TITLE', re.findall(r'<title>(.*?)</title>', h)[:1])
+          for kw in ['ok.ru', 'mp4plus', 'mp4', 'm3u8', 'iframe', 'data-src', 'data-url', 'player', 'server', 'video', 'embed', 'cdnz', 'anafast', 'vidoba', 'film77']:
+              idxs = [m.start() for m in re.finditer(re.escape(kw), h, re.I)]
+              print('=== KW', kw, 'count', len(idxs))
+              for i in idxs[:5]:
+                  s = h[max(0,i-150):i+250].replace('\n',' ')
+                  print('   ...', s[:400])
+          print('=== ALL URLS ===')
+          urls = sorted(set(re.findall(r'https?://[^"\'<>\\ ]+', h)))
+          for u in urls:
+              if any(k in u for k in ['ok.ru','mp4','m3u8','cdn','vid','film','qamar','ajax','api','json','watch','embed']):
+                  print(u[:300])
+          PYEOF
+          python3 probe.py
