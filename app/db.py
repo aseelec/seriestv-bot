@@ -502,6 +502,14 @@ class Database:
             (episode_id,),
         )
 
+    async def get_episode_by_number(self, series_id: int, episode_number: int) -> dict | None:
+        return await self._fetchone(
+            "SELECT e.*, s.title AS series_title, s.is_active AS series_active "
+            "FROM episodes e JOIN series s ON s.id = e.series_id "
+            "WHERE e.series_id = ? AND e.episode_number = ?",
+            (series_id, episode_number),
+        )
+
     async def next_episode_number(self, series_id: int) -> int:
         value = await self._scalar(
             "SELECT COALESCE(MAX(episode_number), 0) + 1 FROM episodes WHERE series_id = ?",
@@ -521,6 +529,17 @@ class Database:
                 "UPDATE episodes SET deleted_at = ?, deleted_from_channel = ? WHERE id = ?",
                 (to_iso(), 1 if from_channel else 0, episode_id),
             )
+
+    async def delete_episode(self, episode_id: int) -> dict[str, int]:
+        """Hard-delete one episode row and its delivery records."""
+        async with self._write_lock:
+            deliveries = await self._run(
+                "DELETE FROM deliveries WHERE episode_id = ?", (episode_id,)
+            )
+            episodes = await self._run(
+                "DELETE FROM episodes WHERE id = ?", (episode_id,)
+            )
+        return {"episodes": int(episodes or 0), "deliveries": int(deliveries or 0)}
 
     # ---- deliveries -----------------------------------------------------
 

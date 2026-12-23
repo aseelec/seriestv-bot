@@ -62,6 +62,36 @@ class DatabaseTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db.list_episodes(series_id), [])
         self.assertEqual(await self.db.next_episode_number(series_id), 2)
 
+    async def test_delete_episode(self) -> None:
+        series_id = await self.db.create_series("مسلسل للحذف")
+        episode = await self.db.add_episode(
+            series_id=series_id,
+            episode_number=3,
+            title="",
+            source_chat_id=-1001,
+            source_message_id=30,
+            file_id="f3",
+            media_type="video",
+            ttl_days=7,
+        )
+        await self.db.record_delivery(777, episode["id"])
+        await self.db.toggle_subscription(777, series_id)
+
+        found = await self.db.get_episode_by_number(series_id, 3)
+        self.assertIsNotNone(found)
+        assert found is not None
+        self.assertEqual(found["source_message_id"], 30)
+        self.assertIsNone(await self.db.get_episode_by_number(series_id, 4))
+
+        result = await self.db.delete_episode(int(episode["id"]))
+        self.assertEqual(result, {"episodes": 1, "deliveries": 1})
+        self.assertIsNone(await self.db.get_episode(int(episode["id"])))
+        self.assertIsNone(await self.db.get_episode_by_number(series_id, 3))
+        self.assertEqual(await self.db.list_episodes(series_id), [])
+        self.assertTrue(await self.db.is_subscribed(777, series_id))
+        stats = await self.db.stats(to_iso(utcnow() - timedelta(days=1)))
+        self.assertEqual(stats["deliveries_total"], 0)
+
     async def test_settings_and_series_toggle(self) -> None:
         await self.db.set_setting("channel_id", "-100123")
         self.assertEqual(await self.db.get_setting("channel_id"), "-100123")
