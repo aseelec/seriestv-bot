@@ -4,11 +4,9 @@ import html
 import logging
 
 from aiogram import Router
-from aiogram.exceptions import TelegramAPIError
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    LinkPreviewOptions,
     Message,
 )
 
@@ -16,7 +14,6 @@ from ..state import AppState
 from ..utils import chunk, clean_caption, extract_media, parse_series_marker
 
 log = logging.getLogger(__name__)
-NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
 def build_channel_router(state: AppState) -> Router:
@@ -43,15 +40,9 @@ def build_channel_router(state: AppState) -> Router:
             ]
         )
         for user_id in subscribers:
-            try:
-                await state.bot.send_message(
-                    user_id,
-                    text,
-                    reply_markup=keyboard,
-                    link_preview_options=NO_PREVIEW,
-                )
-            except TelegramAPIError as exc:
-                log.info("notify failed user=%s series=%s: %s", user_id, series["id"], exc)
+            sent = await state.send_list_message(user_id, text, reply_markup=keyboard)
+            if sent is None:
+                log.info("notify failed user=%s series=%s", user_id, series["id"])
 
     @router.channel_post()
     async def on_channel_post(message: Message) -> None:
@@ -137,6 +128,7 @@ def build_channel_router(state: AppState) -> Router:
         await state.notify_admins(
             "وصلت حلقة جديدة في القناة. اختر لها مسلسل:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=chunk(buttons, 2)),
+            replace_previous=True,
         )
 
     return router
