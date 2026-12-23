@@ -230,7 +230,7 @@ def build_admin_tag_router(state: AppState) -> Router:
                     await state.db.set_episode_thumbnail(int(row["id"]), file_id)
                 await message.answer(
                     f"✅ تم حفظ الصورة المصغّرة للحلقة {episode_number} بجودة {quality}p من "
-                    f"«{html.escape(str(series['title'])}».\n",
+                    f"«{html.escape(str(series['title']))}».\n",
                     link_preview_options=NO_PREVIEW,
                 )
             else:
@@ -243,7 +243,7 @@ def build_admin_tag_router(state: AppState) -> Router:
                 }
                 await message.answer(
                     f"📷 حفظت الصورة المصغّرة — أرسل الآن فيديو الحلقة {episode_number} بجودة "
-                    f"{quality}p من «{html.escape(str(series['title'])}».\n",
+                    f"{quality}p من «{html.escape(str(series['title']))}».\n",
                     link_preview_options=NO_PREVIEW,
                 )
             return
