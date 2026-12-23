@@ -1,0 +1,70 @@
+name: Clips hab aswad 59
+
+on:
+  workflow_dispatch:
+    inputs:
+      url_720:
+        description: "720p master url (temp.sh POST link)"
+        required: false
+        type: string
+        default: "https://temp.sh/mONnO/channel_720.mp4"
+      label:
+        description: "Output folder / artifact label"
+        required: false
+        type: string
+        default: "clips59"
+
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg curl
+          python -m pip install -q --upgrade pip
+          pip install -q requests asyncpg numpy scipy
+
+      - name: Start local Bot API server
+        env:
+          TG_API_ID: "2040"
+          TG_API_HASH: "b18441a1ff607e10a989891a5462e627"
+        run: |
+          sudo mkdir -p /tmp/tg_ep && sudo chmod 777 /tmp/tg_ep
+          docker run -d --name tba -p 127.0.0.1:8081:8081 \
+            -e TELEGRAM_API_ID="$TG_API_ID" \
+            -e TELEGRAM_API_HASH="$TG_API_HASH" \
+            -e TELEGRAM_LOCAL=1 \
+            -v /tmp:/tmp \
+            aiogram/telegram-bot-api:latest
+          sleep 6
+          docker ps -a
+
+      - name: Cut and verify clips
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
+          URL_720: ${{ inputs.url_720 }}
+          LABEL: ${{ inputs.label }}
+        run: python scripts/cut_clips59.py
+
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.label }}-720
+          path: out/${{ inputs.label }}
+          if-no-files-found: warn
+          retention-days: 3
+
+      - name: Bot API logs
+        if: always()
+        run: docker logs tba 2>&1 | tail -30 || true
