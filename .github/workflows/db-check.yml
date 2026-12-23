@@ -8,9 +8,10 @@ on:
         required: true
         type: string
       episode_number:
-        description: episode number
-        required: true
+        description: episode number (optional)
+        required: false
         type: string
+        default: ""
 
 jobs:
   check:
@@ -28,11 +29,21 @@ jobs:
         run: |
           python3 - <<'EOF'
           import asyncio, os, asyncpg
+          from datetime import datetime, timezone
           async def main():
-              conn = await asyncpg.connect(os.environ['DATABASE_URL'].replace('channel_binding=require&','').replace('&channel_binding=require',''))
-              rows = await conn.fetch('SELECT id, series_id, episode_number, quality, source_message_id, title, added_at, expires_at, deleted_at FROM episodes WHERE series_id=$1 AND episode_number=$2 ORDER BY quality', int(os.environ['SID']), int(os.environ['EP']))
-              print('ROWS', [dict(r) for r in rows])
-              subs = await conn.fetchval('SELECT COUNT(*) FROM subscriptions WHERE series_id=$1', int(os.environ['SID']))
+              dsn = os.environ['DATABASE_URL'].replace('channel_binding=require&','').replace('&channel_binding=require','')
+              conn = await asyncpg.connect(dsn)
+              sid = int(os.environ['SID'])
+              ep = int(os.environ['EP']) if os.environ.get('EP','').strip() else None
+              series = await conn.fetchrow('SELECT id, title, is_active FROM series WHERE id=$1', sid)
+              print('SERIES', dict(series) if series else None)
+              if ep is not None:
+                  rows = await conn.fetch('SELECT id, series_id, episode_number, quality, source_message_id, title, added_at, expires_at, deleted_at FROM episodes WHERE series_id=$1 AND episode_number=$2 ORDER BY quality', sid, ep)
+                  print('ROWS', [dict(r) for r in rows])
+              now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+              active = await conn.fetch("SELECT episode_number, quality, source_message_id, expires_at FROM episodes WHERE series_id=$1 AND deleted_at IS NULL AND expires_at > $2 ORDER BY episode_number DESC, quality", sid, now)
+              print('ACTIVE', [dict(r) for r in active[:20]])
+              subs = await conn.fetchval('SELECT COUNT(*) FROM subscriptions WHERE series_id=$1', sid)
               print('SUBS', subs)
               await conn.close()
           asyncio.run(main())
