@@ -4,6 +4,7 @@ import html
 import time
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     CallbackQuery,
@@ -77,6 +78,35 @@ async def _series_screen(
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+async def _show_list_screen(
+    state: AppState,
+    callback: CallbackQuery,
+    text: str,
+    keyboard: InlineKeyboardMarkup | None,
+) -> None:
+    """Edit the tapped message into the new list screen and remember it."""
+    message = callback.message
+    if not isinstance(message, Message):
+        return
+    try:
+        await message.edit_text(
+            text,
+            reply_markup=keyboard,
+            link_preview_options=NO_PREVIEW,
+        )
+    except TelegramBadRequest as exc:
+        reason = str(exc).lower()
+        if "message is not modified" in reason:
+            pass
+        elif "message to edit not found" in reason or "message can't be edited" in reason:
+            # Button pressed on a list message that is gone: send a fresh one.
+            await state.send_list_message(message.chat.id, text, reply_markup=keyboard)
+            return
+        else:
+            raise
+    await state.adopt_list_message(message.chat.id, message.message_id)
+
+
 def build_user_router(state: AppState) -> Router:
     router = Router(name="user")
     router.message.filter(F.chat.type == "private")
@@ -84,15 +114,15 @@ def build_user_router(state: AppState) -> Router:
     async def send_series_list(message: Message, *, welcome: bool = False) -> None:
         series = await state.db.list_series(active_only=True)
         if not series:
-            await message.answer(
+            await state.send_list_message(
+                message.chat.id,
                 WELCOME_EMPTY if welcome else "ما في مسلسلات متاحة حالياً. جرّب بعدين.",
-                link_preview_options=NO_PREVIEW,
             )
             return
-        await message.answer(
+        await state.send_list_message(
+            message.chat.id,
             WELCOME_TEXT if welcome else "اختر مسلسل 👇",
             reply_markup=_series_keyboard(series),
-            link_preview_options=NO_PREVIEW,
         )
 
     @router.message(CommandStart())
@@ -116,16 +146,18 @@ def build_user_router(state: AppState) -> Router:
             return
         series = await state.db.list_series(active_only=True)
         if not series:
-            await callback.message.edit_text(
+            await _show_list_screen(
+                state,
+                callback,
                 "ما في مسلسلات متاحة حالياً. جرّب بعدين.",
-                reply_markup=None,
-                link_preview_options=NO_PREVIEW,
+                None,
             )
             return
-        await callback.message.edit_text(
+        await _show_list_screen(
+            state,
+            callback,
             "اختر مسلسل 👇",
-            reply_markup=_series_keyboard(series),
-            link_preview_options=NO_PREVIEW,
+            _series_keyboard(series),
         )
 
     @router.callback_query(F.data.startswith("series:"))
@@ -146,11 +178,7 @@ def build_user_router(state: AppState) -> Router:
 
         text, keyboard = await _series_screen(state, callback.from_user.id, series)
         await callback.answer()
-        await callback.message.edit_text(
-            text,
-            reply_markup=keyboard,
-            link_preview_options=NO_PREVIEW,
-        )
+        await _show_list_screen(state, callback, text, keyboard)
 
     @router.callback_query(F.data.startswith("notify:"))
     async def cb_notify(callback: CallbackQuery) -> None:
@@ -175,11 +203,7 @@ def build_user_router(state: AppState) -> Router:
             else "🔕 تم إلغاء إشعارات هذا المسلسل"
         )
         text, keyboard = await _series_screen(state, callback.from_user.id, series)
-        await callback.message.edit_text(
-            text,
-            reply_markup=keyboard,
-            link_preview_options=NO_PREVIEW,
-        )
+        await _show_list_screen(state, callback, text, keyboard)
 
     @router.callback_query(F.data.startswith("ep:"))
     async def cb_episode(callback: CallbackQuery) -> None:
