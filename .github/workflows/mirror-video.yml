@@ -1,0 +1,33 @@
+name: Mirror video
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+        type: string
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Download from temp.sh and upload to 0x0.st
+        env:
+          U: ${{ inputs.url }}
+        run: |
+          set -x
+          curl -s -L -X POST --max-time 1200 -o /tmp/v.mp4 "$U" || true
+          ls -l /tmp/v.mp4 || true
+          if [ ! -s /tmp/v.mp4 ] || [ $(stat -c%s /tmp/v.mp4) -lt 1000000 ]; then curl -s -L --max-time 1200 -o /tmp/v.mp4 "$U"; fi
+          ls -l /tmp/v.mp4
+          echo '--- 0x0.st'
+          curl -s -A 'Mozilla/5.0' --max-time 1200 -F 'file=@/tmp/v.mp4' https://0x0.st | tee /tmp/u0.txt
+          echo
+          echo '--- file.io'
+          if ! grep -q '^https://' /tmp/u0.txt; then curl -s -A 'Mozilla/5.0' --max-time 1200 -F 'file=@/tmp/v.mp4' https://file.io | tee /tmp/u1.txt; fi
+          echo
+          echo '--- bashupload'
+          if ! grep -q 'https://' /tmp/u0.txt && ! grep -q 'https://' /tmp/u1.txt; then curl -s --max-time 1200 -T /tmp/v.mp4 https://bashupload.com/channel_720.mp4 | tee /tmp/u2.txt; fi
+          echo
+          echo DONE
