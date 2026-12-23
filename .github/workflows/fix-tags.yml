@@ -16,9 +16,10 @@ jobs:
           from pathlib import Path
           p = Path("app/handlers/admin_tags.py")
           s = p.read_text(encoding="utf-8")
-          bad = "[\"title\u0027]\u00bb)}\u00bb"
+          bad = "']»)}"
+          good = "'])}"
           print("count:", s.count(bad))
-          s = s.replace(bad, "[\"title\u0027])}\u00bb")
+          s = s.replace(bad, good)
           p.write_text(s, encoding="utf-8")
           print("done")
           PY
