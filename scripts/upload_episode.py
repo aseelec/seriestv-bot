@@ -14,9 +14,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import requests
@@ -33,16 +33,44 @@ def log(*a):
 
 
 def probe(path: Path) -> tuple[int, int, int]:
-    out = subprocess.check_output(
-        [
-            "ffprobe", "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=width,height:format=duration", "-of", "json", str(path),
-        ]
-    )
-    j = json.loads(out)
-    st = j["streams"][0]
-    dur = float(j["format"]["duration"])
-    return int(st["width"]), int(st["height"]), int(round(dur))
+    try:
+        out = subprocess.check_output(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height:format=duration", "-of", "json", str(path),
+            ],
+            stderr=subprocess.DEVNULL,
+        )
+        j = json.loads(out)
+        st = j["streams"][0]
+        return int(st["width"]), int(st["height"]), int(round(float(j["format"]["duration"])))
+    except Exception as exc:
+        log("ffprobe unavailable/failed:", exc)
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path)], capture_output=True, text=True)
+    err = p.stderr
+    m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", err)
+    dur = int(float(m.group(1)) * 3600 + float(m.group(2)) * 60 + float(m.group(3))) if m else 0
+    m2 = re.search(r", (\d{2,5})x(\d{2,5})", err)
+    if not m2:
+        raise SystemExit(f"cannot probe video: {err[-500:]}")
+    return int(m2.group(1)), int(m2.group(2)), dur
+
+
+def resolve_sources(url: str, max_height: int) -> str:
+    """mp4plus embed pages hold a JW Player config with direct .mp4 links per quality."""
+    if "mp4plus.org/embed" in url:
+        try:
+            html = requests.get(url, headers={"User-Agent": UA, "Referer": REFERER}, timeout=60).text
+            pairs = re.findall(r'file:"(https?://[^"]+?\.mp4)",label:"(\d+)p"', html)
+            cands = sorted(((int(q), u) for u, q in pairs), reverse=True)
+            chosen = next((u for q, u in cands if q <= max_height), None) or (cands[0][1] if cands else None)
+            if chosen:
+                log(f"resolved mp4plus embed ({len(cands)} qualities {[q for q,_ in cands]}) -> {chosen}")
+                return chosen
+            log("mp4plus embed: no mp4 sources found")
+        except Exception as exc:
+            log("mp4plus embed resolve failed:", exc)
+    return url
 
 
 def curl_download(url: str, dest: Path) -> bool:
@@ -83,6 +111,7 @@ def ytdlp_download(url: str, dest: Path, max_height: int = 720) -> bool:
 def download(url: str, dest: Path, max_height: int) -> None:
     if not url:
         return
+    url = resolve_sources(url, max_height)
     is_direct = ".mp4" in url.lower() and "ok.ru" not in url
     ok = False
     if is_direct:
