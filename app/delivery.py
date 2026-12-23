@@ -37,7 +37,10 @@ async def _send_by_file_id(
     elif media_type == "document":
         await state.bot.send_document(chat_id=user_id, document=file_id, caption=caption)
     else:
-        await state.bot.send_video(chat_id=user_id, video=file_id, caption=caption)
+        kwargs: dict = {"chat_id": user_id, "video": file_id, "caption": caption}
+        if episode.get("thumbnail"):
+            kwargs["thumbnail"] = episode["thumbnail"]
+        await state.bot.send_video(**kwargs)
     return True
 
 
@@ -53,6 +56,31 @@ async def deliver_episode(state: AppState, user_id: int, episode: dict) -> Deliv
         return DeliveryResult(False, "not_allowed")
 
     caption = episode_caption(int(episode["episode_number"]))
+
+    # Custom cover photo from the admin: send by file_id with that thumbnail.
+    thumbnail = episode.get("thumbnail")
+    video_file_id = episode.get("file_id")
+    if (
+        thumbnail
+        and video_file_id
+        and str(episode.get("media_type") or "video") == "video"
+    ):
+        try:
+            await state.bot.send_video(
+                chat_id=user_id,
+                video=video_file_id,
+                caption=caption,
+                thumbnail=thumbnail,
+            )
+            await state.db.record_delivery(user_id, int(episode["id"]))
+            return DeliveryResult(True, "sent")
+        except TelegramAPIError as exc:
+            log.warning(
+                "send_video with thumbnail failed user=%s episode=%s: %s",
+                user_id,
+                episode["id"],
+                exc,
+            )
 
     try:
         await state.bot.copy_message(

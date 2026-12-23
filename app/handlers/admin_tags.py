@@ -4,7 +4,7 @@ import html
 import logging
 
 from aiogram import F, Router
-from aiogram.filters import BaseFilter
+from aiogram.filters import BaseFilter, Command
 from aiogram.types import LinkPreviewOptions, Message
 
 from ..notify import notify_subscribers
@@ -78,6 +78,7 @@ def build_admin_tag_router(state: AppState) -> Router:
         title: str,
         file_id: str,
         media_type: str,
+        thumbnail: str | None = None,
     ) -> None:
         existed_before = bool(
             await state.db.list_active_qualities(int(series["id"]), episode_number)
@@ -91,6 +92,7 @@ def build_admin_tag_router(state: AppState) -> Router:
             source_chat_id=message.chat.id,
             source_message_id=message.message_id,
             file_id=file_id,
+            thumbnail=thumbnail,
             media_type=media_type,
             ttl_days=ttl,
         )
@@ -105,6 +107,17 @@ def build_admin_tag_router(state: AppState) -> Router:
         )
         if series["is_active"] and not existed_before:
             state.track_task(notify_subscribers(state, series, episode))
+        if message.from_user is not None:
+            state.pending_thumb[message.from_user.id] = {
+                "episode_id": int(episode["id"]),
+                "series_id": int(episode["series_id"]),
+                "episode_number": int(episode["episode_number"]),
+                "quality": quality,
+            }
+            await message.answer(
+                f"🖼️ أرسل صورة مصغّرة للحلقة {episode['episode_number']} بجودة {quality}p الآن (أو /skip لتجاهلها).",
+                link_preview_options=NO_PREVIEW,
+            )
 
     @router.message(HasSeriesTag())
     async def tag_upload_command(message: Message) -> None:
@@ -164,6 +177,7 @@ def build_admin_tag_router(state: AppState) -> Router:
                 title,
                 file_id,
                 media_type,
+                thumbnail=str(pending.get("thumbnail") or "") or None,
             )
             return
 
@@ -188,6 +202,95 @@ def build_admin_tag_router(state: AppState) -> Router:
             clean_caption(caption),
             file_id,
             media_type,
+        )
+
+    @router.message(F.photo)
+    async def admin_photo(message: Message) -> None:
+        if message.from_user is None or not message.photo:
+            return
+        file_id = message.photo[-1].file_id
+        caption = message.caption or ""
+        series_id, episode_number = parse_series_marker(caption)
+        if series_id is not None and episode_number is not None:
+            state.pending_thumb.pop(message.from_user.id, None)
+            series = await state.db.get_series(series_id)
+            if series is None:
+                series_list = await state.db.list_series(active_only=False)
+                await message.answer(
+                    f"صورة بوسم <code>#s{series_id}e{episode_number}</code> لكن ما في مسلسل رقم "
+                    f"<b>{series_id}</b>.\nالمسلسلات الموجودة حاليًا:\n{_series_lines(series_list)}",
+                    link_preview_options=NO_PREVIEW,
+                )
+                return
+            quality = parse_quality(caption)
+            rows = await state.db.episodes_by_number(series_id, episode_number, quality)
+            live = [r for r in rows if r.get("deleted_at") is None]
+            if live:
+                for row in live:
+                    await state.db.set_episode_thumbnail(int(row["id"]), file_id)
+                await message.answer(
+                    f"✅ تم حفظ الصورة المصغّرة للحلقة {episode_number} بجودة {quality}p من "
+                    f"«{html.escape(str(series['title']»)}».\n",
+                    link_preview_options=NO_PREVIEW,
+                )
+            else:
+                state.pending_add[message.from_user.id] = {
+                    "series_id": series_id,
+                    "episode_number": episode_number,
+                    "quality": quality,
+                    "title": "",
+                    "thumbnail": file_id,
+                }
+                await message.answer(
+                    f"📷 حفظت الصورة المصغّرة — أرسل الآن فيديو الحلقة {episode_number} بجودة "
+                    f"{quality}p من «{html.escape(str(series['title']»)}».\n",
+                    link_preview_options=NO_PREVIEW,
+                )
+            return
+
+        pending_add = state.pending_add.get(message.from_user.id)
+        if pending_add is not None:
+            pending_add["thumbnail"] = file_id
+            await message.answer(
+                f"📷 حفظت الصورة المصغّرة — أرسل الآن فيديو الحلقة {pending_add['episode_number']} بجودة "
+                f"{pending_add.get('quality')}p.",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+
+        pending = state.pending_thumb.pop(message.from_user.id, None)
+        if pending is None:
+            await message.answer(
+                "أرسل الصورة مع وسم الحلقة في الكابشن (مثل <code>#s3e12 720</code>) لتُحفظ كصورة مصغّرة، "
+                "أو أرسلها بعد رفع الفيديو أول ما أطلبها.",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        saved = await state.db.set_episode_thumbnail(int(pending["episode_id"]), file_id)
+        if saved:
+            await message.answer(
+                f"✅ تم حفظ الصورة المصغّرة للحلقة {pending['episode_number']} بجودة {pending['quality']}p.",
+                link_preview_options=NO_PREVIEW,
+            )
+        else:
+            await message.answer(
+                "ما لقيت الحلقة في القاعدة. أرسل الصورة مع الوسم في الكابشن.",
+                link_preview_options=NO_PREVIEW,
+            )
+
+    @router.message(Command("skip"))
+    async def skip_thumbnail(message: Message) -> None:
+        if message.from_user is None:
+            return
+        pending = state.pending_thumb.pop(message.from_user.id, None)
+        if pending is None:
+            await message.answer(
+                "ما في صورة مصغّرة مطلوبة الحين.", link_preview_options=NO_PREVIEW
+            )
+            return
+        await message.answer(
+            f"تمام — الحلقة {pending['episode_number']} بجودة {pending['quality']}p بدون صورة مصغّرة مخصصة.",
+            link_preview_options=NO_PREVIEW,
         )
 
     return router

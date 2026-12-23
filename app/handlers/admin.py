@@ -40,6 +40,7 @@ def admin_help_text() -> str:
         "<code>/id</code> — معرفك ومعرف المحادثة\n\n"
         "رفع الحلقة في المحادثة: أرسل رسالة فيها الوسم والجودة مثل <code>#s2e59 1080</code> ثم أرسل الفيديو بعدها "
         "(ولو مُعاد توجيهه) — يُسجَّل الحلقة 59 بجودة 1080. كرّر لكل جودة تحتاجها (1080 أو 720 أو 480).\n"
+        "بعد الفيديو أرسل صورة مصغّرة للحلقة (أو /skip) — تُحفظ الصورة وتظهر مع الحلقة للمستخدم.\n"
         "في القناة: الكابشن <code>#s2e59</code> يسجّلها تلقائيًا للمسلسل 2 حلقة 59 بجودة 720 افتراضيًا. "
         "لتحديد الجودة أضف <code>1080p</code> أو <code>720p</code> أو <code>480p</code> في الكابشن (مثلًا <code>#s2e59 1080p</code>). "
         "و<code>#s2</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
@@ -440,6 +441,7 @@ def build_admin_router(state: AppState) -> Router:
                 source_chat_id=message.chat.id,
                 source_message_id=message.message_id,
                 file_id=file_id,
+                thumbnail=str(pending.get("thumbnail") or "") or None,
                 media_type=media_type,
                 ttl_days=ttl,
             )
@@ -448,6 +450,17 @@ def build_admin_router(state: AppState) -> Router:
                 f"«{html.escape(series_title)}» ✅\nتنحذف تلقائيًا بعد {ttl} أيام.",
                 link_preview_options=NO_PREVIEW,
             )
+            if message.from_user is not None:
+                state.pending_thumb[message.from_user.id] = {
+                    "episode_id": int(episode["id"]),
+                    "series_id": int(episode["series_id"]),
+                    "episode_number": int(episode["episode_number"]),
+                    "quality": quality,
+                }
+                await message.answer(
+                    f"🖼️ أرسل صورة مصغّرة للحلقة {episode['episode_number']} بجودة {quality}p الآن (أو /skip لتجاهلها).",
+                    link_preview_options=NO_PREVIEW,
+                )
             return
 
         # Link a channel from a forwarded post after /setchannel with no arguments.
