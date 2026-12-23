@@ -17,91 +17,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Apply patches
-        run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          def sub(text, old, new, count=1):
-              n = text.count(old)
-              assert n == count, f"expected {count} got {n}: {old[:70]!r}"
-              return text.replace(old, new)
-
-          p = Path("app/db.py")
-          s = p.read_text(encoding="utf-8")
-          s = sub(s, 'class Database:\n    """Async database layer. Uses Postgres (DATABASE_URL) when set, SQLite otherwise."""',
-          '''class _NoLock:
-              """No-op stand-in for the SQLite write lock when Postgres handles concurrency."""
-
-              async def __aenter__(self) -> "_NoLock":
-                  return self
-
-              async def __aexit__(self, *exc: object) -> bool:
-                  return False
-
-
-          class Database:
-              """Async database layer. Uses Postgres (DATABASE_URL) when set, SQLite otherwise."""''')
-          s = sub(s, '        self._write_lock = asyncio.Lock()\n        self._connect_lock = asyncio.Lock()',
-          '''        # SQLite has one connection, so writes are serialized. Postgres has a
-              # connection pool and handles concurrent writes itself: a global write
-              # lock here queued every user behind the slowest remote query and made
-              # the bot back up for many minutes at peak load.
-              self._write_lock = _NoLock() if self.is_postgres else asyncio.Lock()
-              self._connect_lock = asyncio.Lock()''')
-          s = sub(s, '                min_size=0,\n                max_size=4,\n                max_inactive_connection_lifetime=30,\n                command_timeout=30,',
-          '''                min_size=0,
-                  max_size=10,
-                  max_inactive_connection_lifetime=60,
-                  command_timeout=30,''')
-          p.write_text(s, encoding="utf-8")
-
-          p = Path("app/handlers/user.py")
-          s = p.read_text(encoding="utf-8")
-          s = sub(s, "from aiogram.exceptions import TelegramBadRequest",
-                     "from aiogram.exceptions import TelegramAPIError, TelegramBadRequest")
-          s = s.replace("await callback.answer()", "await _safe_answer(callback)")
-          s = s.replace("await callback.answer(", "await _safe_answer(callback, ")
-          s, n = re.subn(
-              r'await callback\.message\.answer\(\s*\n\s*("(?:[^"\\]|\\.)*"),\s*\n\s*link_preview_options=NO_PREVIEW,\s*\n\s*\)',
-              r'await _safe_reply(callback.message, \1)',
-              s,
-          )
-          assert n == 4, f"expected 4 reply blocks, got {n}"
-          s = sub(s, '''log = logging.getLogger(__name__)
-          NO_PREVIEW = LinkPreviewOptions(is_disabled=True)''',
-          '''log = logging.getLogger(__name__)
-          NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
-
-
-          async def _safe_answer(
-              callback: CallbackQuery, text: str | None = None, *, show_alert: bool = False
-          ) -> None:
-              """Answer a button tap; a stale or already-answered tap must never abort the flow."""
-              try:
-                  await callback.answer(text, show_alert=show_alert)
-              except TelegramAPIError as exc:
-                  log.info("callback answer failed: %s", exc)
-
-
-          async def _safe_reply(message: Message, text: str) -> None:
-              """Reply to the tapped message without failing when the user blocked the bot."""
-              try:
-                  await message.answer(text, link_preview_options=NO_PREVIEW)
-              except TelegramAPIError as exc:
-                  log.info("could not reply to chat %s: %s", message.chat.id, exc)''')
-          s = sub(s, '''        else:
-              raise
-          await state.adopt_list_message(message.chat.id, message.message_id)''',
-          '''        else:
-              raise
-          except TelegramAPIError as exc:
-              log.info("could not edit list screen chat=%s: %s", message.chat.id, exc)
-              return
-          await state.adopt_list_message(message.chat.id, message.message_id)''')
-          p.write_text(s, encoding="utf-8")
-          print("patched ok")
-          PY
+        run: python3 .github/scripts/fix_bot.py
       - name: Install deps and run tests
         run: |
           pip install -q -r requirements.txt
@@ -109,7 +25,7 @@ jobs:
           python -m unittest discover -s tests -t . -v
       - name: Commit and push
         run: |
-          git rm -f .github/workflows/debug-bot.yml || true
+          git rm -f .github/workflows/debug-bot.yml .github/workflows/fix-bot.yml .github/scripts/fix_bot.py || true
           git config user.email "aseelesportsclub@gmail.com"
           git config user.name "aseelec"
           git add -A
