@@ -41,6 +41,7 @@ async def main() -> int:
         ttl_days=7,
     )
     assert episode["episode_number"] == 1, episode
+    assert episode["quality"] == "720", episode
     assert episode["series_title"] == marker
     assert await db.next_episode_number(series_id) == 2
 
@@ -56,12 +57,32 @@ async def main() -> int:
     )
     assert replaced["source_message_id"] == 2, replaced
 
+    # Dual quality: a second row for the same number, 480, next to the 720 one.
+    ep480 = await db.add_episode(
+        series_id=series_id,
+        episode_number=1,
+        quality="480",
+        title="جودة 480",
+        source_chat_id=-1005912204319,
+        source_message_id=3,
+        file_id="f3",
+        media_type="video",
+        ttl_days=7,
+    )
+    assert ep480["quality"] == "480" and ep480["id"] != replaced["id"], ep480
+
     listed = await db.list_series(active_only=False)
     mine = [row for row in listed if row["id"] == series_id]
     assert mine and mine[0]["active_episodes"] == 1, mine
+    assert await db.series_qualities(series_id) == ["720", "480"]
 
     episodes = await db.list_episodes(series_id)
-    assert len(episodes) == 1, episodes
+    assert len(episodes) == 2, episodes
+    choices = await db.list_episode_numbers(series_id)
+    assert len(choices) == 1 and choices[0]["qualities"] == ["720", "480"], choices
+    assert [r["quality"] for r in await db.list_active_qualities(series_id, 1)] == ["720", "480"]
+    picked = await db.get_episode_by_number(series_id, 1, "480")
+    assert picked is not None and picked["source_message_id"] == 3, picked
     assert (await db.get_episode(replaced["id"]))["id"] == replaced["id"]
 
     assert await db.set_series_active(series_id, False)
@@ -90,12 +111,13 @@ async def main() -> int:
     assert stats["series_total"] >= 1 and stats["deliveries_total"] >= 1, stats
 
     await db._run(
-        "UPDATE episodes SET expires_at = ? WHERE id = ?",
-        (to_iso(utcnow() - timedelta(seconds=1)), replaced["id"]),
+        "UPDATE episodes SET expires_at = ? WHERE series_id = ? AND episode_number = 1",
+        (to_iso(utcnow() - timedelta(seconds=1)), series_id),
     )
-    due = [row for row in await db.due_episodes() if row["id"] == replaced["id"]]
-    assert len(due) == 1, due
-    await db.mark_episode_deleted(replaced["id"], True)
+    due = [row for row in await db.due_episodes() if row["series_id"] == series_id]
+    assert len(due) == 2, due
+    for row in due:
+        await db.mark_episode_deleted(int(row["id"]), True)
     assert await db.list_episodes(series_id) == []
 
     # Persistence across a reconnect (simulates a Render restart).
@@ -106,6 +128,7 @@ async def main() -> int:
     assert series is not None and series["title"] == marker, series
     episode_after = await db2.get_episode(replaced["id"])
     assert episode_after is not None and episode_after["deleted_at"] is not None
+    assert episode_after["quality"] == "720", episode_after
 
     # Cleanup everything this check created.
     assert await db2.delete_series(series_id) is True
