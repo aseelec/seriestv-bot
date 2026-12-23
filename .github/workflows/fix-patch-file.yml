@@ -1,0 +1,32 @@
+name: Fix patch file typo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path(".github/workflows/patch-thumbnails.yml")
+          s = p.read_text(encoding="utf-8")
+          n = s.count("']»")
+          print("occurrences:", n)
+          s = s.replace("']»", "'])")
+          p.write_text(s, encoding="utf-8")
+          print("fixed")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseelesportsclub@gmail.com"
+          git add .github/workflows/patch-thumbnails.yml
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "temp: fix typo in patch workflow"
+          git push
