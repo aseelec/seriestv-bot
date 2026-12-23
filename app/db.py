@@ -70,6 +70,14 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    user_id INTEGER NOT NULL,
+    series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, series_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_series ON subscriptions(series_id);
 """
 
 # Same tables for Postgres. Timestamps stay as ISO-8601 UTC text so the existing
@@ -134,6 +142,14 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    user_id BIGINT NOT NULL,
+    series_id BIGINT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, series_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_series ON subscriptions(series_id);
 """
 
 
@@ -552,6 +568,38 @@ class Database:
         async with self._write_lock:
             removed = await self._run("DELETE FROM pending_media WHERE created_at < ?", (cutoff,))
         return int(removed or 0)
+
+    # ---- subscriptions (notify on new episodes) ---------------------------
+
+    async def toggle_subscription(self, user_id: int, series_id: int) -> bool:
+        """Flip a user's subscription to a series; return True if now subscribed."""
+        async with self._write_lock:
+            removed = await self._run(
+                "DELETE FROM subscriptions WHERE user_id = ? AND series_id = ?",
+                (user_id, series_id),
+            )
+            if removed:
+                return False
+            await self._run(
+                "INSERT INTO subscriptions (user_id, series_id, created_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(user_id, series_id) DO NOTHING",
+                (user_id, series_id, to_iso()),
+            )
+        return True
+
+    async def is_subscribed(self, user_id: int, series_id: int) -> bool:
+        value = await self._scalar(
+            "SELECT COUNT(*) FROM subscriptions WHERE user_id = ? AND series_id = ?",
+            (user_id, series_id),
+        )
+        return bool(value)
+
+    async def list_subscribers(self, series_id: int) -> list[int]:
+        rows = await self._fetchall(
+            "SELECT user_id FROM subscriptions WHERE series_id = ? ORDER BY created_at ASC",
+            (series_id,),
+        )
+        return [int(r["user_id"]) for r in rows]
 
     # ---- stats ----------------------------------------------------------
 
