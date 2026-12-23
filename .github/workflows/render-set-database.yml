@@ -16,6 +16,7 @@ jobs:
       - name: Check Postgres backend with DATABASE_URL
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONPATH: .
         run: python scripts/pg_check.py
       - name: Set DATABASE_URL env var on Render and redeploy
         env:
@@ -149,6 +150,7 @@ jobs:
       - name: Confirm tables and data in Neon after deploy
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONPATH: .
         run: |
           python3 - <<'PY'
           import asyncio, os
