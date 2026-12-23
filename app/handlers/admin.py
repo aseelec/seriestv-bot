@@ -25,6 +25,24 @@ log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
+def admin_help_text() -> str:
+    return (
+        "<b>أوامر الإدارة</b>\n"
+        "<code>/addseries اسم المسلسل | وصف اختياري</code> — إضافة مسلسل\n"
+        "<code>/listseries</code> — عرض المسلسلات وأرقامها\n"
+        "<code>/toggleseries رقم</code> — إظهار/إخفاء مسلسل\n"
+        "<code>/delseries رقم</code> — حذف مسلسل\n"
+        "<code>/setchannel معرف القناة</code> — ربط قناة الحلقات (أو أرسل رسالة محوّلة من القناة)\n"
+        "<code>/addep رقم_المسلسل رقم_الحلقة [عنوان]</code> — إضافة حلقة يدويًا ثم أرسل الفيديو\n"
+        "<code>/delepe رقم_المسلسل رقم_الحلقة</code> — حذف حلقة من القاعدة ومسح رسالتها من القناة\n"
+        "<code>/cleanup</code> — حذف الحلقات المنتهية الآن\n"
+        "<code>/stats</code> — إحصاءات\n"
+        "<code>/id</code> — معرفك ومعرف المحادثة\n\n"
+        "رفع الحلقة في القناة: الكابشن <code>#s1e5</code> يسجّلها تلقائيًا للمسلسل 1 حلقة 5، "
+        "و<code>#s1</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
+    )
+
+
 class IsAdmin(BaseFilter):
     def __init__(self, admin_ids: tuple[int, ...]) -> None:
         self.admin_ids = set(admin_ids)
@@ -44,25 +62,9 @@ def build_admin_router(state: AppState) -> Router:
     router.message.filter(IsAdmin(state.settings.admin_ids))
     router.callback_query.filter(IsAdmin(state.settings.admin_ids))
 
-    def admin_help() -> str:
-        return (
-            "<b>أوامر الإدارة</b>\n"
-            "<code>/addseries اسم المسلسل | وصف اختياري</code> — إضافة مسلسل\n"
-            "<code>/listseries</code> — عرض المسلسلات وأرقامها\n"
-            "<code>/toggleseries رقم</code> — إظهار/إخفاء مسلسل\n"
-            "<code>/delseries رقم</code> — حذف مسلسل\n"
-            "<code>/setchannel معرف القناة</code> — ربط قناة الحلقات (أو أرسل رسالة محوّلة من القناة)\n"
-            "<code>/addep رقم_المسلسل رقم_الحلقة [عنوان]</code> — إضافة حلقة يدويًا ثم أرسل الفيديو\n"
-            "<code>/cleanup</code> — حذف الحلقات المنتهية الآن\n"
-            "<code>/stats</code> — إحصاءات\n"
-            "<code>/id</code> — معرفك ومعرف المحادثة\n\n"
-            "رفع الحلقة في القناة: الكابشن <code>#s1e5</code> يسجّلها تلقائيًا للمسلسل 1 حلقة 5، "
-            "و<code>#s1</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
-        )
-
     @router.message(Command("admin", "help"))
     async def cmd_admin(message: Message) -> None:
-        await message.answer(admin_help(), link_preview_options=NO_PREVIEW)
+        await message.answer(admin_help_text(), link_preview_options=NO_PREVIEW)
 
     @router.message(Command("id"))
     async def cmd_id(message: Message) -> None:
@@ -275,6 +277,59 @@ def build_admin_router(state: AppState) -> Router:
         await message.answer(
             f"أرسل الآن فيديو (أو ملف) الحلقة {episode_number} من "
             f"«{html.escape(series['title'])}» في هذي المحادثة.",
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.message(Command("delepe"))
+    async def cmd_delepe(message: Message, command: CommandObject) -> None:
+        parts = (command.args or "").split()
+        if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+            await message.answer(
+                "الاستخدام: <code>/delepe رقم_المسلسل رقم_الحلقة</code>",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        series_id, episode_number = int(parts[0]), int(parts[1])
+        series = await state.db.get_series(series_id)
+        if not series:
+            await message.answer(
+                "ما في مسلسل بهذا الرقم. شوف /listseries",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+        episode = await state.db.get_episode_by_number(series_id, episode_number)
+        if episode is None:
+            await message.answer(
+                f"ما في حلقة رقم {episode_number} في «{html.escape(series['title'])}».",
+                link_preview_options=NO_PREVIEW,
+            )
+            return
+
+        removed_from_channel = False
+        try:
+            await state.bot.delete_message(
+                chat_id=int(episode["source_chat_id"]),
+                message_id=int(episode["source_message_id"]),
+            )
+            removed_from_channel = True
+        except TelegramAPIError as exc:
+            log.info(
+                "could not delete episode message %s in %s: %s",
+                episode["source_message_id"],
+                episode["source_chat_id"],
+                exc,
+            )
+
+        result = await state.db.delete_episode(int(episode["id"]))
+        channel_line = (
+            "رسالة القناة: انمسحت ✅"
+            if removed_from_channel
+            else "رسالة القناة: ما انمسحت (محذوفة أصلًا أو البوت ما عنده صلاحية الحذف)"
+        )
+        await message.answer(
+            f"تم حذف الحلقة {episode_number} من «{html.escape(series['title'])}».\n"
+            f"{channel_line}\n"
+            f"من القاعدة: {result['episodes']} حلقة، تسليمات محذوفة: {result['deliveries']}.",
             link_preview_options=NO_PREVIEW,
         )
 
