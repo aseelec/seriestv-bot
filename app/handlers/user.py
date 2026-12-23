@@ -236,7 +236,7 @@ def build_user_router(state: AppState) -> Router:
         if result.ok:
             # نص رسالة ما بعد الحلقة الذي اختاره همام — حرفيًا في رسالة واحدة.
             await callback.message.answer(
-                "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الانتقال إلى مسلسل آخر",
+                "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية",
                 link_preview_options=NO_PREVIEW,
             )
             # المستخدم راح يرجع بـ/start: امسح رسالة قائمة الحلقات (الأزرار).
