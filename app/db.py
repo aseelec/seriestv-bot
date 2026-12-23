@@ -587,7 +587,8 @@ class Database:
             "SELECT * FROM episodes WHERE series_id = ? AND deleted_at IS NULL "
             "AND expires_at > ? "
             "ORDER BY episode_number DESC, "
-            "CASE WHEN quality = '720' THEN 0 ELSE 1 END, quality ASC",
+            "CASE WHEN quality = '1080' THEN 0 WHEN quality = '720' THEN 1 "
+            "WHEN quality = '480' THEN 2 ELSE 3 END, quality DESC",
             (series_id, to_iso(now)),
         )
 
@@ -631,7 +632,7 @@ class Database:
         if quality is not None:
             sql += " AND e.quality = ?"
             params.append(quality)
-        sql += " ORDER BY CASE WHEN e.quality = '720' THEN 0 ELSE 1 END, e.quality ASC"
+        sql += " ORDER BY CASE WHEN e.quality = '1080' THEN 0 WHEN e.quality = '720' THEN 1 WHEN e.quality = '480' THEN 2 ELSE 3 END, e.quality DESC"
         return await self._fetchall(sql, params)
 
     async def list_active_qualities(

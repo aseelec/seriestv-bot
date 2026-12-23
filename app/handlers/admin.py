@@ -33,13 +33,15 @@ def admin_help_text() -> str:
         "<code>/toggleseries رقم</code> — إظهار/إخفاء مسلسل\n"
         "<code>/delseries رقم</code> — حذف مسلسل\n"
         "<code>/setchannel معرف القناة</code> — ربط قناة الحلقات (أو أرسل رسالة محوّلة من القناة)\n"
-        "<code>/addep رقم_المسلسل رقم_الحلقة [720|480] [عنوان]</code> — إضافة حلقة يدويًا بجودة اختيارية (الافتراضي 720) ثم أرسل الفيديو\n"
-        "<code>/delepe رقم_المسلسل رقم_الحلقة [720|480]</code> — حذف حلقة (أو جودة واحدة منها) من القاعدة ومسح رسالتها من القناة\n"
+        "<code>/addep رقم_المسلسل رقم_الحلقة [1080|720|480] [عنوان]</code> — إضافة حلقة يدويًا بجودة اختيارية (الافتراضي 720) ثم أرسل الفيديو\n"
+        "<code>/delepe رقم_المسلسل رقم_الحلقة [1080|720|480]</code> — حذف حلقة (أو جودة واحدة منها) من القاعدة ومسح رسالتها من القناة\n"
         "<code>/cleanup</code> — حذف الحلقات المنتهية الآن\n"
         "<code>/stats</code> — إحصاءات\n"
         "<code>/id</code> — معرفك ومعرف المحادثة\n\n"
-        "رفع الحلقة في القناة: الكابشن <code>#s2e59</code> يسجّلها تلقائيًا للمسلسل 2 حلقة 59 بجودة 720 افتراضيًا. "
-        "لتحديد الجودة أضف <code>480p</code> أو <code>720p</code> في الكابشن (مثلًا <code>#s2e59 480p</code> أو <code>#s2e59_480</code>). "
+        "رفع الحلقة في المحادثة: أرسل رسالة فيها الوسم والجودة مثل <code>#s2e59 1080</code> ثم أرسل الفيديو بعدها "
+        "(ولو مُعاد توجيهه) — يُسجَّل الحلقة 59 بجودة 1080. كرّر لكل جودة تحتاجها (1080 أو 720 أو 480).\n"
+        "في القناة: الكابشن <code>#s2e59</code> يسجّلها تلقائيًا للمسلسل 2 حلقة 59 بجودة 720 افتراضيًا. "
+        "لتحديد الجودة أضف <code>1080p</code> أو <code>720p</code> أو <code>480p</code> في الكابشن (مثلًا <code>#s2e59 1080p</code>). "
         "و<code>#s2</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
     )
 
@@ -258,7 +260,7 @@ def build_admin_router(state: AppState) -> Router:
         parts = (command.args or "").split(maxsplit=2)
         if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
             await message.answer(
-                "الاستخدام: <code>/addep رقم_المسلسل رقم_الحلقة [720|480] [عنوان]</code>\n"
+                "الاستخدام: <code>/addep رقم_المسلسل رقم_الحلقة [1080|720|480] [عنوان]</code>\n"
                 "وبعدها أرسل الفيديو في نفس المحادثة. الجودة الافتراضية 720.",
                 link_preview_options=NO_PREVIEW,
             )
@@ -299,7 +301,7 @@ def build_admin_router(state: AppState) -> Router:
         parts = (command.args or "").split()
         if len(parts) not in (2, 3) or not parts[0].isdigit() or not parts[1].isdigit():
             await message.answer(
-                "الاستخدام: <code>/delepe رقم_المسلسل رقم_الحلقة [720|480]</code>\n"
+                "الاستخدام: <code>/delepe رقم_المسلسل رقم_الحلقة [1080|720|480]</code>\n"
                 "بدون جودة يحذف الحلقة بكل جوداتها.",
                 link_preview_options=NO_PREVIEW,
             )
@@ -310,7 +312,7 @@ def build_admin_router(state: AppState) -> Router:
             quality = normalize_quality(parts[2])
             if quality is None:
                 await message.answer(
-                    "الجودة لازم تكون 720 أو 480. مثال: <code>/delepe 2 59 480</code>",
+                    "الجودة لازم تكون 1080 أو 720 أو 480. مثال: <code>/delepe 2 59 1080</code>",
                     link_preview_options=NO_PREVIEW,
                 )
                 return
@@ -514,8 +516,9 @@ def build_admin_router(state: AppState) -> Router:
         if not text:
             return
         await message.answer(
-            "ما عرفت الأمر اللي كتبته. لإضافة مسلسل اكتب:\n"
-            "<code>/addseries اسم المسلسل | وصف اختياري</code>\n"
+            "ما عرفت الأمر اللي كتبته. لرفع حلقة أرسل رسالة فيها الوسم والجودة "
+            "(مثل <code>#s2e59 1080</code>) ثم أرسل الفيديو بعدها.\n"
+            "لإضافة مسلسل اكتب: <code>/addseries اسم المسلسل | وصف اختياري</code>\n"
             "أو اكتب /admin لعرض كل الأوامر.",
             link_preview_options=NO_PREVIEW,
         )
