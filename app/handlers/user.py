@@ -35,10 +35,53 @@ WELCOME_EMPTY = WELCOME_TEXT + "\n\n⏳ ما في مسلسلات متاحة حا
 
 def _series_keyboard(series: list[dict]) -> InlineKeyboardMarkup:
     buttons = [
-        InlineKeyboardButton(text=item["title"], callback_data=f"series:{item['id']}")
+        InlineKeyboardButton(text=f"🎬 {item['title']}", callback_data=f"series:{item['id']}")
         for item in series
     ]
     return InlineKeyboardMarkup(inline_keyboard=chunk(buttons, 2))
+
+
+async def _series_screen(
+    state: AppState, user_id: int, series: dict
+) -> tuple[str, InlineKeyboardMarkup]:
+    """Build the series screen: title, episode buttons in rows of 3, and the
+    notify + home buttons side by side."""
+    series_id = int(series["id"])
+    episodes = await state.db.list_episodes(series_id)
+    title = html.escape(series["title"])
+    subscribed = await state.db.is_subscribed(user_id, series_id)
+    notify_label = "🔔 تابع الجديد" if not subscribed else "🔕 إلغاء المتابعة"
+
+    if not episodes:
+        text = (
+            f"🎬 <b>{title}</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "📭 ما في حلقات متاحة حالياً.\n"
+            "تابعنا قريباً ✨"
+        )
+        rows: list[list[InlineKeyboardButton]] = []
+    else:
+        text = f"🎬 <b>{title}</b>\n━━━━━━━━━━━━━━━━━━"
+        if series["description"]:
+            text += "\n" + html.escape(series["description"])
+        text += f"\n\n📺 <b>الحلقات المتاحة</b> ({len(episodes)})\nاختر الحلقة 👇"
+        episode_buttons: list[InlineKeyboardButton] = []
+        for episode in episodes:
+            label = f"▶️ الحلقة {episode['episode_number']}"
+            if episode["title"]:
+                label += f" · {truncate(episode['title'], 14)}"
+            episode_buttons.append(
+                InlineKeyboardButton(text=label, callback_data=f"ep:{episode['id']}")
+            )
+        rows = chunk(episode_buttons, 3)
+
+    rows.append(
+        [
+            InlineKeyboardButton(text=notify_label, callback_data=f"notify:{series_id}"),
+            InlineKeyboardButton(text="🏠 الرئيسية", callback_data="menu"),
+        ]
+    )
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def build_user_router(state: AppState) -> Router:
@@ -87,14 +130,14 @@ def build_user_router(state: AppState) -> Router:
             )
             return
         await callback.message.edit_text(
-            "اختر مسلسل:",
+            "اختر مسلسل 👇",
             reply_markup=_series_keyboard(series),
             link_preview_options=NO_PREVIEW,
         )
 
     @router.callback_query(F.data.startswith("series:"))
     async def cb_series(callback: CallbackQuery) -> None:
-        if not isinstance(callback.message, Message):
+        if not isinstance(callback.message, Message) or callback.from_user is None:
             await callback.answer()
             return
         try:
@@ -108,38 +151,40 @@ def build_user_router(state: AppState) -> Router:
             await callback.answer("المسلسل غير متاح", show_alert=True)
             return
 
-        episodes = await state.db.list_episodes(series_id)
-        title = html.escape(series["title"])
-
-        if not episodes:
-            text = (
-                f"🎬 <b>{title}</b>\n"
-                "━━━━━━━━━━━━━━━━━━\n\n"
-                "📭 ما في حلقات متاحة حالياً.\n"
-                "تابعنا قريباً ✨"
-            )
-            keyboard = [[InlineKeyboardButton(text="🏠 الرئيسية", callback_data="menu")]]
-        else:
-            text = f"🎬 <b>{title}</b>\n━━━━━━━━━━━━━━━━━━"
-            if series["description"]:
-                text += "\n" + html.escape(series["description"])
-            text += f"\n\n📺 <b>الحلقات المتاحة</b> ({len(episodes)})\nاختر الحلقة 👇"
-            episode_buttons: list[InlineKeyboardButton] = []
-            for episode in episodes:
-                label = f"الحلقة {episode['episode_number']}"
-                if episode["title"]:
-                    label += f" · {truncate(episode['title'], 14)}"
-                episode_buttons.append(
-                    InlineKeyboardButton(text=label, callback_data=f"ep:{episode['id']}")
-                )
-            rows: list[list[InlineKeyboardButton]] = chunk(episode_buttons, 3)
-            rows.append([InlineKeyboardButton(text="🏠 الرئيسية", callback_data="menu")])
-            keyboard = rows
-
+        text, keyboard = await _series_screen(state, callback.from_user.id, series)
         await callback.answer()
         await callback.message.edit_text(
             text,
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard),
+            reply_markup=keyboard,
+            link_preview_options=NO_PREVIEW,
+        )
+
+    @router.callback_query(F.data.startswith("notify:"))
+    async def cb_notify(callback: CallbackQuery) -> None:
+        if not isinstance(callback.message, Message) or callback.from_user is None:
+            await callback.answer()
+            return
+        try:
+            series_id = int((callback.data or "").split(":", 1)[1])
+        except (IndexError, ValueError):
+            await callback.answer()
+            return
+
+        series = await state.db.get_series(series_id)
+        if not series:
+            await callback.answer("المسلسل غير متاح", show_alert=True)
+            return
+
+        subscribed = await state.db.toggle_subscription(callback.from_user.id, series_id)
+        await callback.answer(
+            "🔔 تم تفعيل إشعارات الحلقات الجديدة"
+            if subscribed
+            else "🔕 تم إلغاء إشعارات هذا المسلسل"
+        )
+        text, keyboard = await _series_screen(state, callback.from_user.id, series)
+        await callback.message.edit_text(
+            text,
+            reply_markup=keyboard,
             link_preview_options=NO_PREVIEW,
         )
 

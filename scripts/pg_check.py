@@ -71,6 +71,13 @@ async def main() -> int:
     await db.upsert_user(user_id, "ci_user", "CI")
     await db.record_delivery(user_id, replaced["id"])
 
+    assert await db.toggle_subscription(user_id, series_id) is True
+    assert await db.is_subscribed(user_id, series_id) is True
+    assert user_id in await db.list_subscribers(series_id)
+    assert await db.toggle_subscription(user_id, series_id) is False
+    assert await db.is_subscribed(user_id, series_id) is False
+    assert await db.toggle_subscription(user_id, series_id) is True
+
     pending_id = await db.save_pending_media(-1005912204319, 987654321, "f9", "video", marker)
     pending = await db.get_pending_media(pending_id)
     assert pending is not None and pending["caption"] == marker
