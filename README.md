@@ -1,6 +1,6 @@
 # Series TV Bot
 
-بوت تيليجرام عربي لمسلسلاتك: المستخدم يفتح `/start`، يختار المسلسل ثم الحلقة، والبوت يرسلها له مباشرة. الحلقات مخزّنة في قناة تيليجرام خاصة — البوت ما ينزّل ولا يخزّن الفيديو، يحفظ فقط معرّف الرسالة و`file_id` في SQLite.
+بوت تيليجرام عربي لمسلسلاتك: المستخدم يفتح `/start`، يختار المسلسل ثم الحلقة، والبوت يرسلها له مباشرة. الحلقات مخزّنة في قناة تيليجرام خاصة — البوت ما ينزّل ولا يخزّن الفيديو، يحفظ فقط معرّف الرسالة و`file_id` في قاعدة البيانات (Neon Postgres على Render، أو SQLite محليًا).
 
 ## التشغيل المحلي
 
@@ -8,7 +8,7 @@
    ```
    cp .env.example .env
    ```
-   المطلوب: `BOT_TOKEN` من @BotFather، و`ADMIN_IDs` رقم حسابك في تيليجرام (أو أكثر بفواصل). `CHANNEL_ID` اختياري لأنك تقدر تربط القناة من البوت.
+   المطلوب: `BOT_TOKEN` من @BotFather، و`ADMIN_IDs` رقم حسابك في تيليجرام (أو أكثر بفواصل). `CHANNEL_ID` اختياري لأنك تقدر تربط القناة من البوت. `DATABASE_URL` اختياري — لو فاضي يستخدم SQLite في `DATABASE_PATH`.
 
 2. ثبّت الحزم وشغّل:
    ```
@@ -47,11 +47,28 @@ docker run -d --name seriestv-bot --restart unless-stopped --env-file .env \
 
 كل حلقة تنحذف تلقائيًا بعد `EPISODE_TTL_DAYS` يوم (افتراضي 7): مهمة يومية الساعة `CLEANUP_HOUR:CLEANUP_MINUTE` بتوقيت `TIMEZONE` تحذف رسالة الحلقة من القناة وتخفيها من البوت، وبيانات المسلسل تبقى. `/cleanup` يشغّلها يدويًا.
 
+## التنبيهات بالحلقات الجديدة
+
+- في شاشة كل مسلسل زر **🔔 تابع الجديد**؛ يضغطه المستخدم مرة فيشترك بالمسلسل، ومرة ثانية يلغي الاشتراك. المشتركون يُحفظون في جدول `subscriptions` بقاعدة البيانات.
+- لما تنزل حلقة جديدة في القناة بوسم `#sNeM` يبعت البوت لكل مشتركي المسلسل: «🔔 حلقة جديدة من «اسم المسلسل»: الحلقة M» ومعها زر ▶️ يفتح الحلقة.
+
+## قاعدة البيانات (Neon Postgres)
+
+Render المجاني ما عنده قرص دائم: ملف SQLite في `/data` يضيع مع كل نشر أو إعادة تشغيل. الحل: قاعدة **Neon Postgres** المجانية.
+
+- متى ينحط `DATABASE_URL` (يبدأ بـ `postgresql://` وينتهي `?sslmode=require`) يستخدم البوت Postgres تلقائيًا بدل SQLite. لو فاضي يرجع SQLite للتطوير والاختبار.
+- الجداول تنعمل تلقائيًا أول تشغيل (`series`, `episodes`, `users`, `deliveries`, `pending_media`, `subscriptions`, `settings`).
+- مشروع Neon: **seriestv-bot** (منطقة Frankfurt `eu-central-1`، Postgres 18، خطة Free) — الرابط محفوظ في سر GitHub باسم `DATABASE_URL` وفي متغيرات خدمة Render، مش في أي ملف.
+- خطة Neon المجانية توقّف الحوسبة بعد ~5 دقايق خمول وتصحى لحالها أول طلب (ثانية تقريبًا)، والبيانات تبقى — ما تنحذف ولا تنمسح مع إعادة النشر.
+- البوت يعيد الاتصال لوحده لو انقطع (Neon يقطع الاتصالات الخاملة؛ البوت يعيد المحاولة مرة تلقائيًا).
+- النشر: شغّل من GitHub ← Actions ← **Render set DATABASE_URL (Postgres) and deploy** (يحدّث متغير Render ويعيد النشر). وهو نفسه يشغّل `scripts/pg_check.py` للتحقق من Postgres قبل النشر.
+- خدمة Render: `seriestv-bot` (`srv-dclfh4e1egvs73bnnk2g`) — https://seriestv-bot.onrender.com · الفحص `/healthz`.
+
 ## الاستضافة
 
 - تشتغل على أي استضافة تدعم Docker أو Python: Railway، Render، Koyeb، Fly.io، أو VPS.
 - المنفذ من `PORT` (افتراضي 8000) ومسار الفحص `/healthz`.
-- تنبيه: الخطط المجانية التي تنام عند الخمول (مثل Render المجاني) توقف الـ polling. استخدم استضافة تبقى شغالة 24/7.
+- تنبيه: الخطط المجانية التي تنام عند الخمول (مثل Render المجاني) توقف الـ polling. استخدم استضافة تبقى شغالة 24/7 — أو منبّه خارجي يضرب `/healthz` كل 5 دقايق (UptimeRobot).
 - بديل الـ polling: `BOT_MODE=webhook` مع `WEBHOOK_BASE_URL=https://your-domain` و`WEBHOOK_SECRET` (مفتاح عشوائي).
 - اختبار البوت من GitHub: تبويب Actions ← Test bot ← Run workflow (يستخدم سر `BOT_TOKEN`).
 
@@ -69,17 +86,18 @@ docker run -d --name seriestv-bot --restart unless-stopped --env-file .env \
 
 - `app/main.py` — نقطة التشغيل: FastAPI + aiogram (polling أو webhook)
 - `app/config.py` — متغيرات البيئة
-- `app/db.py` — SQLite مع WAL وفهارس: المسلسلات، الحلقات، المستخدمون، الإرسالات، الإعدادات
+- `app/db.py` — طبقة قاعدة البيانات: Postgres (asyncpg) لو `DATABASE_URL` موجود، وإلا SQLite (aiosqlite) مع WAL وفهارس: المسلسلات، الحلقات، المستخدمون، الإرسالات، الاشتراكات، الإعدادات
 - `app/gate.py` — بوابة التسليم (حاليًا تسمح بالكل؛ مكان جاهز لأي خطوة قبل الإرسال لاحقًا)
 - `app/delivery.py` — دالة الإرسال الوحيدة (`copy_message`)
-- `app/handlers/user.py` — `/start` والقوائم واختيار الحلقة
+- `app/handlers/user.py` — `/start` والقوائم واختيار الحلقة (أزرار متجاورة: المسلسلات صفوف 2 بإيموجي 🎬، الحلقات صفوف 3 بإيموجي ▶️، وزر 🔔 تابع الجديد بجانب 🏠 الرئيسية)
 - `app/handlers/admin.py` — أوامر الإدارة
-- `app/handlers/channel.py` — استقبال منشورات القناة تلقائيًا
+- `app/handlers/channel.py` — استقبال منشورات القناة تلقائيًا وتنبيه المشتركين بالجديد
 - `app/scheduler.py` — الحذف اليومي
 - `app/state.py` — الحالة المشتركة
-- `app/utils.py` — قراءة الكابشن واستخراج الوسائط
+- `app/utils.py` — قراءة الكابشن واستخراج الوسائط وترتيب الأزرار
 - `scripts/test_bot.py` — فحص سريع لـ getMe/getUpdates وإرسال رسالة تجربة
 - `scripts/find_channel.py` — يطبع معرّف القناة من التحديثات المعلّقة
+- `scripts/pg_check.py` — فحص كامل لطبقة Postgres (ينشئ بيانات تجربة ثم ينظفها)
 - `tests/test_utils.py` — اختبارات بسيطة
 
 ## ملاحظات

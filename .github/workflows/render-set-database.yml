@@ -1,0 +1,178 @@
+name: Render set DATABASE_URL (Postgres) and deploy
+
+on:
+  workflow_dispatch:
+
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Check Postgres backend with DATABASE_URL
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python scripts/pg_check.py
+      - name: Set DATABASE_URL env var on Render and redeploy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.error
+
+          API = "https://api.render.com/v1"
+          KEY = os.environ["RENDER_API_KEY"].strip()
+          DB_URL = os.environ["DATABASE_URL"].strip()
+          SVC = "srv-dclfh4e1egvs73bnnk2g"
+          assert KEY and DB_URL
+
+          def req(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              r = urllib.request.Request(
+                  API + path,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": "Bearer " + KEY,
+                      "Accept": "application/json",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(r, timeout=60) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if raw.strip() else None)
+              except urllib.error.HTTPError as e:
+                  raw = e.read().decode()
+                  return e.code, raw
+
+          def read_env():
+              st, data = req("GET", f"/services/{SVC}/env-vars")
+              items = data if isinstance(data, list) else (data or {}).get("items", data or [])
+              out = {}
+              for it in items or []:
+                  if isinstance(it, dict) and "envVar" in it:
+                      it = it["envVar"]
+                  if isinstance(it, dict) and "key" in it:
+                      out[it["key"]] = it.get("value", "")
+              return st, out
+
+          st, res = req("PUT", f"/services/{SVC}/env-vars/DATABASE_URL", {"value": DB_URL})
+          print("PUT DATABASE_URL status:", st)
+          if st not in (200, 201, 202):
+              print("single PUT failed:", str(res)[:300])
+              st, cur = read_env()
+              print("GET env-vars status:", st, "keys:", ",".join(sorted(cur)))
+              if st != 200:
+                  sys.exit(1)
+              cur["DATABASE_URL"] = DB_URL
+              st, res = req(
+                  "PUT",
+                  f"/services/{SVC}/env-vars",
+                  [{"key": k, "value": v} for k, v in cur.items()],
+              )
+              print("PUT all env-vars status:", st)
+              if st not in (200, 201, 202):
+                  print("PUT all failed:", str(res)[:300])
+                  sys.exit(1)
+
+          st, now = read_env()
+          print("env keys now:", ",".join(sorted(now)))
+          print("DATABASE_URL present:", bool((now.get("DATABASE_URL") or "").strip()))
+          print("DATABASE_URL is postgres:", (now.get("DATABASE_URL") or "").startswith("postgres"))
+
+          st, dep = req("POST", f"/services/{SVC}/deploys", {"clearCache": "do_not_clear"})
+          print("POST deploy status:", st)
+          deploy_id = None
+          if st in (200, 201, 202) and isinstance(dep, dict):
+              dd = dep.get("deploy", dep)
+              deploy_id = dd.get("id")
+          else:
+              print("deploy trigger failed:", str(dep)[:300])
+              st2, lst = req("GET", f"/services/{SVC}/deploys?limit=1")
+              if st2 == 200 and lst:
+                  first = lst[0] if isinstance(lst, list) else (lst.get("deploy") or lst)
+                  if isinstance(first, dict) and "deploy" in first:
+                      first = first["deploy"]
+                  if isinstance(first, dict):
+                      deploy_id = first.get("id")
+          print("deploy id:", deploy_id)
+
+          status_now = None
+          if deploy_id:
+              for i in range(80):
+                  time.sleep(15)
+                  st, d = req("GET", f"/services/{SVC}/deploys/{deploy_id}")
+                  if st != 200:
+                      print("deploy poll status:", st)
+                      continue
+                  dd = d.get("deploy", d) if isinstance(d, dict) else {}
+                  status_now = dd.get("status")
+                  print(f"deploy status [{i}]: {status_now}")
+                  if status_now in ("live", "build_failed", "update_failed", "canceled", "deactivated", "pre_deploy_failed"):
+                      break
+
+          st, svc = req("GET", f"/services/{SVC}")
+          sv = svc.get("service", svc) if isinstance(svc, dict) else {}
+          owner = sv.get("ownerId")
+          print("service suspended:", sv.get("suspended"), "| url:", (sv.get("serviceDetails") or {}).get("url"))
+          if owner:
+              st, logs = req("GET", f"/services/{SVC}/logs?ownerId={owner}&limit=80&direction=backward")
+              print("logs status:", st)
+              entries = []
+              if st == 200:
+                  if isinstance(logs, dict):
+                      logs = logs.get("logs") or logs.get("items") or logs.get("data") or []
+                  for e in logs or []:
+                      msg = e.get("message") if isinstance(e, dict) else str(e)
+                      if msg:
+                          entries.append(msg.strip())
+              for m in entries[-40:]:
+                  print("LOG:", m[:300])
+
+          for i in range(18):
+              try:
+                  with urllib.request.urlopen("https://seriestv-bot.onrender.com/healthz", timeout=30) as r:
+                      body = r.read().decode()[:200]
+                      print("healthz status:", r.status, "body:", body)
+                      break
+              except Exception as e:
+                  print("healthz attempt", i, "failed:", type(e).__name__)
+                  time.sleep(10)
+          print("FINAL deploy status:", status_now)
+          PY
+      - name: Confirm tables and data in Neon after deploy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import asyncio, os
+          import asyncpg
+          from app.db import _pg_dsn
+
+          async def main():
+              dsn, sslmode = _pg_dsn(os.environ["DATABASE_URL"].strip())
+              conn = await asyncpg.connect(dsn=dsn, ssl=sslmode, timeout=30, statement_cache_size=0)
+              try:
+                  tables = await conn.fetch(
+                      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+                  )
+                  names = [r["tablename"] for r in tables]
+                  print("tables:", ",".join(names))
+                  for need in ("series", "episodes", "users", "deliveries", "pending_media", "subscriptions", "settings"):
+                      assert need in names, f"missing table {need}"
+                  series = await conn.fetch("SELECT id, title, is_active FROM series ORDER BY id")
+                  print("series rows:", [(r["id"], r["title"], r["is_active"]) for r in series])
+                  eps = await conn.fetchval("SELECT COUNT(*) FROM episodes")
+                  print("episodes rows:", eps)
+                  print("NEON TABLES OK")
+              finally:
+                  await conn.close()
+
+          asyncio.run(main())
+          PY
