@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     PRIMARY KEY (user_id, series_id)
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_series ON subscriptions(series_id);
+
+CREATE TABLE IF NOT EXISTS list_messages (
+    chat_id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 # Same tables for Postgres. Timestamps stay as ISO-8601 UTC text so the existing
@@ -150,6 +156,12 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     PRIMARY KEY (user_id, series_id)
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_series ON subscriptions(series_id);
+
+CREATE TABLE IF NOT EXISTS list_messages (
+    chat_id BIGINT PRIMARY KEY,
+    message_id BIGINT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -619,6 +631,36 @@ class Database:
             (series_id,),
         )
         return [int(r["user_id"]) for r in rows]
+
+    # ---- replaceable list messages (last list/buttons message per chat) ---
+
+    async def get_last_list_message(self, chat_id: int) -> int | None:
+        value = await self._scalar(
+            "SELECT message_id FROM list_messages WHERE chat_id = ?", (chat_id,)
+        )
+        return int(value) if value is not None else None
+
+    async def set_last_list_message(self, chat_id: int, message_id: int) -> None:
+        async with self._write_lock:
+            await self._run(
+                "INSERT INTO list_messages (chat_id, message_id, updated_at) "
+                "VALUES (?, ?, ?) "
+                "ON CONFLICT(chat_id) DO UPDATE SET "
+                "message_id = excluded.message_id, updated_at = excluded.updated_at",
+                (chat_id, message_id, to_iso()),
+            )
+
+    async def clear_last_list_message(
+        self, chat_id: int, message_id: int | None = None
+    ) -> None:
+        async with self._write_lock:
+            if message_id is None:
+                await self._run("DELETE FROM list_messages WHERE chat_id = ?", (chat_id,))
+            else:
+                await self._run(
+                    "DELETE FROM list_messages WHERE chat_id = ? AND message_id = ?",
+                    (chat_id, message_id),
+                )
 
     # ---- stats ----------------------------------------------------------
 
