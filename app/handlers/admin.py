@@ -23,14 +23,13 @@ from ..utils import (
     DEFAULT_QUALITY,
     clean_caption,
     normalize_quality,
-    quality_sort_key,
 )
 
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 # Caps that keep /stats one short message (about 40 lines at most).
-MAX_STATS_EPISODE_LINES = 18
+MAX_STATS_DOWNLOAD_SERIES_LINES = 10
 MAX_STATS_SERIES_LINES = 10
 
 
@@ -61,8 +60,8 @@ def format_stats_message(
     deliveries: list[dict],
     subscriptions: list[dict],
 ) -> str:
-    """Build the /stats message: totals, downloads per episode by quality,
-    and bell subscribers per series."""
+    """Build the /stats message: totals, total downloads per series
+    (all episodes and qualities together), and bell subscribers per series."""
     lines = [
         "<b>الإحصاءات</b>",
         f"المستخدمون: {stats['users_total']} (اليوم {stats['users_today']})",
@@ -71,52 +70,39 @@ def format_stats_message(
         f"(محذوفة {stats['episodes_deleted']})",
         f"مرات الإرسال: {stats['deliveries_total']} (اليوم {stats['deliveries_today']})",
         "",
-        "<b>تحميلات كل حلقة (الأحدث)</b>",
+        "<b>تحميلات كل مسلسل</b>",
     ]
 
-    episodes: dict[tuple[int, int], dict] = {}
+    by_series: dict[int, dict] = {}
     for row in deliveries:
-        key = (int(row["series_id"]), int(row["episode_number"]))
-        item = episodes.get(key)
+        series_id = int(row["series_id"])
+        item = by_series.get(series_id)
         if item is None:
             item = {
+                "series_id": series_id,
                 "series_title": str(row["series_title"]),
-                "episode_number": int(row["episode_number"]),
-                "qualities": [],
-                "total": 0,
-                "last_delivered_at": "",
+                "deliveries": 0,
             }
-            episodes[key] = item
-        item["qualities"].append((str(row["quality"]), int(row["deliveries"])))
-        item["total"] += int(row["deliveries"])
-        last = str(row.get("last_delivered_at") or "")
-        if last > item["last_delivered_at"]:
-            item["last_delivered_at"] = last
+            by_series[series_id] = item
+        item["deliveries"] += int(row["deliveries"])
 
     ordered = sorted(
-        episodes.values(),
-        key=lambda item: (item["last_delivered_at"], item["episode_number"]),
-        reverse=True,
+        by_series.values(),
+        key=lambda item: (-item["deliveries"], item["series_id"]),
     )
     if not ordered:
         lines.append("ما في تحميلات بعد.")
     else:
-        for item in ordered[:MAX_STATS_EPISODE_LINES]:
-            qualities = sorted(
-                item["qualities"], key=lambda pair: quality_sort_key(pair[0])
-            )
-            breakdown = "، ".join(
-                f"{quality}p×{count}" for quality, count in qualities
-            )
+        for item in ordered[:MAX_STATS_DOWNLOAD_SERIES_LINES]:
             lines.append(
-                f"«{html.escape(item['series_title'])}» "
-                f"حلقة {item['episode_number']}: {breakdown}"
+                f"«{html.escape(str(item['series_title']))}»: "
+                f"{int(item['deliveries'])} تحميل"
             )
-        hidden = ordered[MAX_STATS_EPISODE_LINES:]
+        hidden = ordered[MAX_STATS_DOWNLOAD_SERIES_LINES:]
         if hidden:
             lines.append(
-                f"و {len(hidden)} حلقة أقدم "
-                f"({sum(item['total'] for item in hidden)} تحميل)."
+                f"و {len(hidden)} مسلسل ثاني "
+                f"({sum(int(item['deliveries']) for item in hidden)} تحميل)."
             )
 
     lines.append("")
