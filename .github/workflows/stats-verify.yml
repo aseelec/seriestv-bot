@@ -1,0 +1,72 @@
+name: Verify stats live
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Stats message against live DB and health check
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import asyncio, os
+          from datetime import datetime, timezone, timedelta
+          from app.db import Database
+          from app.handlers.admin import format_stats_message
+
+          async def main():
+              db = Database(":memory:", os.environ["DATABASE_URL"])
+              await db.connect()
+              try:
+                  now = datetime.now(timezone(timedelta(hours=2)))
+                  today_start = (
+                      now.replace(hour=0, minute=0, second=0, microsecond=0)
+                      .astimezone(timezone.utc)
+                      .replace(microsecond=0)
+                      .isoformat()
+                  )
+                  stats = await db.stats(today_start)
+                  deliveries = await db.delivery_breakdown_by_episode()
+                  subs = await db.subscription_counts()
+                  text = format_stats_message(stats, deliveries, subs)
+                  print("LINES", len(text.splitlines()))
+                  print("MESSAGE_BEGIN")
+                  print(text)
+                  print("MESSAGE_END")
+                  print("DELIVERY_ROWS", len(deliveries), "SERIES_ROWS", len(subs))
+              finally:
+                  await db.close()
+
+          asyncio.run(main())
+          PY
+          python3 - <<'PY'
+          import urllib.request
+          with urllib.request.urlopen("https://seriestv-bot.onrender.com/healthz", timeout=30) as r:
+              print("healthz status:", r.status, "body:", r.read().decode()[:200])
+          PY
+      - name: Latest Render deploy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          key = os.environ["RENDER_API_KEY"].strip()
+          svc = "srv-dclfh4e1egvs73bnnk2g"
+          req = urllib.request.Request(
+              f"https://api.render.com/v1/services/{svc}/deploys?limit=1",
+              headers={"Authorization": "Bearer " + key, "Accept": "application/json"},
+          )
+          with urllib.request.urlopen(req, timeout=60) as r:
+              data = json.loads(r.read().decode())
+          first = data[0] if isinstance(data, list) else data
+          d = first.get("deploy", first) if isinstance(first, dict) else {}
+          print("deploy:", {k: d.get(k) for k in ("id", "status", "commit", "commitId", "createdAt", "finishedAt")})
+          PY
