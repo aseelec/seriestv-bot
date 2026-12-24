@@ -8,7 +8,7 @@ from app.config import Settings
 from app.db import Database
 from app.gate import AllowAllGate
 from app.handlers.admin import (
-    MAX_STATS_EPISODE_LINES,
+    MAX_STATS_DOWNLOAD_SERIES_LINES,
     format_stats_message,
     build_admin_router,
 )
@@ -32,7 +32,7 @@ def _stats(**overrides) -> dict:
 
 
 class StatsFormatTest(unittest.TestCase):
-    def test_sections_and_quality_breakdown(self) -> None:
+    def test_sections_and_series_download_totals(self) -> None:
         text = format_stats_message(
             _stats(),
             [
@@ -53,6 +53,14 @@ class StatsFormatTest(unittest.TestCase):
                     "last_delivered_at": "2026-12-24T09:00:00+00:00",
                 },
                 {
+                    "series_id": 2,
+                    "series_title": "حب اسود",
+                    "episode_number": 58,
+                    "quality": "480",
+                    "deliveries": 40,
+                    "last_delivered_at": "2026-12-23T21:00:00+00:00",
+                },
+                {
                     "series_id": 3,
                     "series_title": "سكرة الحب",
                     "episode_number": 12,
@@ -68,14 +76,19 @@ class StatsFormatTest(unittest.TestCase):
         )
         self.assertIn("<b>الإحصاءات</b>", text)
         self.assertIn("المستخدمون: 8908 (اليوم 12)", text)
-        self.assertIn("تحميلات كل حلقة", text)
-        self.assertIn("«حب اسود» حلقة 59: 1080p×30، 720p×120", text)
-        self.assertIn("«سكرة الحب» حلقة 12: 720p×5", text)
+        self.assertIn("تحميلات كل مسلسل", text)
+        # Totals per series, all episodes and qualities summed.
+        self.assertIn("«حب اسود»: 190 تحميل", text)
+        self.assertIn("«سكرة الحب»: 5 تحميل", text)
+        self.assertNotIn("تحميلات كل حلقة", text)
+        self.assertNotIn("1080p×", text)
+        self.assertNotIn("حلقة 59", text)
+        self.assertNotIn("حلقة 58", text)
         self.assertIn("مفعّلو الجرس", text)
         self.assertIn("«حب اسود»: 455", text)
         self.assertIn("«سكرة الحب»: 0", text)
-        # Newest deliveries first.
-        self.assertLess(text.index("حلقة 59"), text.index("حلقة 12"))
+        # Highest total first.
+        self.assertLess(text.index("«حب اسود»: 190"), text.index("«سكرة الحب»: 5"))
 
     def test_empty_deliveries_and_subscriptions(self) -> None:
         text = format_stats_message(_stats(deliveries_total=0), [], [])
@@ -83,25 +96,32 @@ class StatsFormatTest(unittest.TestCase):
         self.assertIn("ما في مسلسلات.", text)
 
     def test_message_stays_short(self) -> None:
-        rows = [
-            {
-                "series_id": 2,
-                "series_title": "حب اسود",
-                "episode_number": number,
-                "quality": "720",
-                "deliveries": number,
-                "last_delivered_at": f"2026-12-{number:02d}T10:00:00+00:00",
-            }
-            for number in range(1, 40)
-        ]
+        rows = []
+        for index in range(1, 16):
+            for quality in ("480", "720", "1080"):
+                rows.append(
+                    {
+                        "series_id": index,
+                        "series_title": f"مسلسل {index}",
+                        "episode_number": 1,
+                        "quality": quality,
+                        "deliveries": index * 10,
+                        "last_delivered_at": f"2026-12-{index:02d}T10:00:00+00:00",
+                    }
+                )
         subs = [
             {"series_id": index, "series_title": f"مسلسل {index}", "subscribers": index}
             for index in range(1, 20)
         ]
         text = format_stats_message(_stats(), rows, subs)
         self.assertLessEqual(len(text.splitlines()), 40)
-        self.assertIn(f"و {39 - MAX_STATS_EPISODE_LINES} حلقة أقدم", text)
+        shown = 15 - MAX_STATS_DOWNLOAD_SERIES_LINES
+        hidden_total = sum(index * 30 for index in range(1, shown + 1))
+        self.assertIn(f"و {shown} مسلسل ثاني ({hidden_total} تحميل).", text)
         self.assertIn("و 9 مسلسل ثاني.", text)
+        # Highest total first: series 15 on top.
+        self.assertIn("«مسلسل 15»: 450 تحميل", text)
+        self.assertNotIn("«مسلسل 1»: 30 تحميل", text)
 
 
 class StatsDbTest(unittest.IsolatedAsyncioTestCase):
@@ -199,7 +219,7 @@ class StatsDbTest(unittest.IsolatedAsyncioTestCase):
         text = format_stats_message(
             await self.db.stats("2026-12-24T00:00:00+00:00"), breakdown, subs
         )
-        self.assertIn("«حب اسود» حلقة 5: 1080p×1", text)
+        self.assertIn("«حب اسود»: 1 تحميل", text)
         self.assertIn("«حب اسود»: 1", text)
 
 
