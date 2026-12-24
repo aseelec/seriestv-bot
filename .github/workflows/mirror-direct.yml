@@ -24,9 +24,16 @@ jobs:
           if [ "$SZ" -lt 100000000 ]; then echo too_small; exit 1; fi
           head -c 16 /tmp/v.mp4 | xxd | head -2
 
-      - name: Upload to litterbox (72h)
+      - name: Upload to file.io
         run: |
           set -x
-          curl -s --max-time 3000 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@/tmp/v.mp4" https://litterbox.catbox.moe/resources/internals/api.php | tee /tmp/lb.txt
+          curl -s -A 'Mozilla/5.0' --max-time 2400 -F 'file=@/tmp/v.mp4' https://file.io | tee /tmp/fio.txt
           echo
-          echo "LB_URL=$(cat /tmp/lb.txt)"
+          echo "FILEIO=$(cat /tmp/fio.txt)"
+
+      - name: Upload to bashupload
+        run: |
+          set -x
+          curl -s --max-time 2400 -T /tmp/v.mp4 https://bashupload.com/channel_720.mp4 | tee /tmp/bu.txt
+          echo
+          echo "BASHUPLOAD=$(cat /tmp/bu.txt)"
