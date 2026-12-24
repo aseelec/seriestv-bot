@@ -741,6 +741,20 @@ class Database:
                 (user_id, episode_id, to_iso()),
             )
 
+    async def delivery_breakdown_by_episode(self) -> list[dict]:
+        """Delivered counts per episode and quality, newest deliveries first."""
+        return await self._fetchall(
+            "SELECT e.series_id, e.episode_number, e.quality, "
+            "s.title AS series_title, COUNT(d.id) AS deliveries, "
+            "MAX(d.delivered_at) AS last_delivered_at "
+            "FROM deliveries d "
+            "JOIN episodes e ON e.id = d.episode_id "
+            "JOIN series s ON s.id = e.series_id "
+            "GROUP BY e.series_id, e.episode_number, e.quality, s.title "
+            "ORDER BY last_delivered_at DESC, e.series_id ASC, "
+            "e.episode_number DESC, e.quality DESC"
+        )
+
     # ---- pending channel media -----------------------------------------
 
     async def save_pending_media(
@@ -810,6 +824,17 @@ class Database:
             (series_id,),
         )
         return [int(r["user_id"]) for r in rows]
+
+    async def subscription_counts(self) -> list[dict]:
+        """Bell (🔔) subscriber count per series, with the series title."""
+        return await self._fetchall(
+            "SELECT s.id AS series_id, s.title AS series_title, "
+            "COUNT(sb.user_id) AS subscribers "
+            "FROM series s "
+            "LEFT JOIN subscriptions sb ON sb.series_id = s.id "
+            "GROUP BY s.id, s.title, s.sort_order "
+            "ORDER BY s.sort_order ASC, s.id ASC"
+        )
 
     # ---- replaceable list messages (last list/buttons message per chat) ---
 

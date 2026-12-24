@@ -19,10 +19,19 @@ from aiogram.types import (
 
 from ..scheduler import cleanup_expired
 from ..state import AppState
-from ..utils import DEFAULT_QUALITY, clean_caption, normalize_quality
+from ..utils import (
+    DEFAULT_QUALITY,
+    clean_caption,
+    normalize_quality,
+    quality_sort_key,
+)
 
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
+
+# Caps that keep /stats one short message (about 40 lines at most).
+MAX_STATS_EPISODE_LINES = 18
+MAX_STATS_SERIES_LINES = 10
 
 
 def admin_help_text() -> str:
@@ -45,6 +54,86 @@ def admin_help_text() -> str:
         "لتحديد الجودة أضف <code>1080p</code> أو <code>720p</code> أو <code>480p</code> في الكابشن (مثلًا <code>#s2e59 1080p</code>). "
         "و<code>#s2</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
     )
+
+
+def format_stats_message(
+    stats: dict[str, int],
+    deliveries: list[dict],
+    subscriptions: list[dict],
+) -> str:
+    """Build the /stats message: totals, downloads per episode by quality,
+    and bell subscribers per series."""
+    lines = [
+        "<b>الإحصاءات</b>",
+        f"المستخدمون: {stats['users_total']} (اليوم {stats['users_today']})",
+        f"المسلسلات: {stats['series_total']} (مفعّل {stats['series_active']})",
+        f"الحلقات المتاحة: {stats['episodes_active']} "
+        f"(محذوفة {stats['episodes_deleted']})",
+        f"مرات الإرسال: {stats['deliveries_total']} (اليوم {stats['deliveries_today']})",
+        "",
+        "<b>تحميلات كل حلقة (الأحدث)</b>",
+    ]
+
+    episodes: dict[tuple[int, int], dict] = {}
+    for row in deliveries:
+        key = (int(row["series_id"]), int(row["episode_number"]))
+        item = episodes.get(key)
+        if item is None:
+            item = {
+                "series_title": str(row["series_title"]),
+                "episode_number": int(row["episode_number"]),
+                "qualities": [],
+                "total": 0,
+                "last_delivered_at": "",
+            }
+            episodes[key] = item
+        item["qualities"].append((str(row["quality"]), int(row["deliveries"])))
+        item["total"] += int(row["deliveries"])
+        last = str(row.get("last_delivered_at") or "")
+        if last > item["last_delivered_at"]:
+            item["last_delivered_at"] = last
+
+    ordered = sorted(
+        episodes.values(),
+        key=lambda item: (item["last_delivered_at"], item["episode_number"]),
+        reverse=True,
+    )
+    if not ordered:
+        lines.append("ما في تحميلات بعد.")
+    else:
+        for item in ordered[:MAX_STATS_EPISODE_LINES]:
+            qualities = sorted(
+                item["qualities"], key=lambda pair: quality_sort_key(pair[0])
+            )
+            breakdown = "، ".join(
+                f"{quality}p×{count}" for quality, count in qualities
+            )
+            lines.append(
+                f"«{html.escape(item['series_title'])}» "
+                f"حلقة {item['episode_number']}: {breakdown}"
+            )
+        hidden = ordered[MAX_STATS_EPISODE_LINES:]
+        if hidden:
+            lines.append(
+                f"و {len(hidden)} حلقة أقدم "
+                f"({sum(item['total'] for item in hidden)} تحميل)."
+            )
+
+    lines.append("")
+    lines.append("<b>مفعّلو الجرس 🔔</b>")
+    if not subscriptions:
+        lines.append("ما في مسلسلات.")
+    else:
+        for item in subscriptions[:MAX_STATS_SERIES_LINES]:
+            lines.append(
+                f"«{html.escape(str(item['series_title']))}»: "
+                f"{int(item['subscribers'])}"
+            )
+        hidden_series = subscriptions[MAX_STATS_SERIES_LINES:]
+        if hidden_series:
+            lines.append(f"و {len(hidden_series)} مسلسل ثاني.")
+
+    return "\n".join(lines)
 
 
 class IsAdmin(BaseFilter):
@@ -396,13 +485,10 @@ def build_admin_router(state: AppState) -> Router:
             .isoformat()
         )
         stats = await state.db.stats(today_start)
+        deliveries = await state.db.delivery_breakdown_by_episode()
+        subscriptions = await state.db.subscription_counts()
         await message.answer(
-            "<b>الإحصاءات</b>\n"
-            f"المستخدمون: {stats['users_total']} (اليوم {stats['users_today']})\n"
-            f"المسلسلات: {stats['series_total']} (مفعّل {stats['series_active']})\n"
-            f"الحلقات المتاحة: {stats['episodes_active']} "
-            f"(محذوفة {stats['episodes_deleted']})\n"
-            f"مرات الإرسال: {stats['deliveries_total']} (اليوم {stats['deliveries_today']})",
+            format_stats_message(stats, deliveries, subscriptions),
             link_preview_options=NO_PREVIEW,
         )
 
