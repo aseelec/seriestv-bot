@@ -55,7 +55,7 @@ jobs:
         run: |
           git config user.name "aseelec"
           git config user.email "aseelesportsclub@gmail.com"
-          git rm --quiet .github/workflows/support-feature.yml .github/workflows/support-feature-fix.yml
+          git rm -f --quiet .github/workflows/support-feature.yml .github/workflows/support-feature-fix.yml
           git add app/db.py app/state.py app/handlers/user.py app/handlers/support.py app/main.py tests/test_support.py
           git commit -m "Add 📞 تواصل مع الدعم button with admin reply flow"
           git push
