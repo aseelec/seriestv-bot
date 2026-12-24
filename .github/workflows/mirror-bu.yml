@@ -1,0 +1,30 @@
+name: Mirror bashupload
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+        type: string
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Fetch from temp.sh (POST)
+        env:
+          U: ${{ inputs.url }}
+        run: |
+          set -x
+          curl -s -L -X POST --max-time 2400 -o /tmp/v.mp4 "$U" || true
+          SZ=$(stat -c%s /tmp/v.mp4 || echo 0)
+          echo "SIZE=$SZ"
+          if [ "$SZ" -lt 100000000 ]; then echo too_small; exit 1; fi
+
+      - name: Upload to bashupload
+        run: |
+          set -x
+          curl -s --max-time 2400 -T /tmp/v.mp4 https://bashupload.com/channel_720.mp4 | tee /tmp/bu.txt
+          echo
+          echo "BASHUPLOAD=$(cat /tmp/bu.txt)"
