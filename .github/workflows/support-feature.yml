@@ -1,0 +1,147 @@
+name: Add support button feature
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Apply support button patch
+        run: |
+          cat > /tmp/apply_support.b64 <<'B64'
+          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
+          B64
+          base64 -d /tmp/apply_support.b64 | gunzip > /tmp/apply_support.py
+          python3 /tmp/apply_support.py
+      - name: Install dependencies and run tests
+        run: |
+          pip install -r requirements.txt
+          python -m compileall -q app tests scripts
+          python -m unittest discover -s tests -t . -v
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseelesportsclub@gmail.com"
+          git rm --quiet .github/workflows/support-feature.yml
+          git add app/db.py app/state.py app/handlers/user.py app/handlers/support.py app/main.py tests/test_support.py
+          git commit -m "Add support button and admin reply flow"
+          git push
