@@ -64,7 +64,7 @@ jobs:
           TIMES: ${{ inputs.times }}
         run: |
           python3 - <<'PYEOF'
-          import asyncio, os, shutil, subprocess, json, sys
+          import asyncio, os, re, shutil, subprocess, json, sys
           from pathlib import Path
           import requests, asyncpg
           from PIL import Image, ImageDraw
@@ -100,10 +100,13 @@ jobs:
               subprocess.run(["docker","cp",f"tba:{inside}",str(vid)], check=True)
           print("downloaded bytes", vid.stat().st_size)
 
-          p = subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height:format=duration","-of","json",str(vid)], capture_output=True, text=True)
-          print(p.stdout, p.stderr[-300:])
-          j = json.loads(p.stdout)
-          w = int(j["streams"][0]["width"]); h = int(j["streams"][0]["height"]); dur = float(j["format"]["duration"])
+          p = subprocess.run(["ffmpeg","-hide_banner","-i",str(vid)], capture_output=True, text=True)
+          err = p.stderr
+          print(err[-400:])
+          m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", err)
+          dur = int(m.group(1))*3600 + int(m.group(2))*60 + float(m.group(3))
+          m2 = re.search(r", (\d{2,5})x(\d{2,5})", err)
+          w, h = int(m2.group(1)), int(m2.group(2))
           print("VIDEO", w, h, round(dur,2))
 
           out = Path("frames_out"); out.mkdir(exist_ok=True)
