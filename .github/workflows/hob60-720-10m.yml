@@ -1,0 +1,127 @@
+name: Hob60 720 first 10m
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        default: "0"
+        type: string
+      dur:
+        default: "600"
+        type: string
+
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg curl
+          python -m pip install -q --upgrade pip
+          pip install -q requests asyncpg
+
+      - name: Start local Bot API server
+        env:
+          TG_API_ID: "2040"
+          TG_API_HASH: "b18441a1ff607e10a989891a5462e627"
+        run: |
+          sudo mkdir -p /tmp/tg_ep && sudo chmod 777 /tmp/tg_ep
+          docker run -d --name tba -p 127.0.0.1:8081:8081 \
+            -e TELEGRAM_API_ID="$TG_API_ID" \
+            -e TELEGRAM_API_HASH="$TG_API_HASH" \
+            -e TELEGRAM_LOCAL=1 \
+            -v /tmp:/tmp \
+            aiogram/telegram-bot-api:latest
+          sleep 6
+          docker ps -a
+
+      - name: Fetch, cut, probe
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          START_S: ${{ inputs.start }}
+          DUR_S: ${{ inputs.dur }}
+        run: |
+          python - <<'PY'
+          import asyncio, json, os, shutil, subprocess
+          from pathlib import Path
+          import asyncpg, requests
+
+          TOKEN = os.environ["BOT_TOKEN"]
+          LOCAL = "http://127.0.0.1:8081"
+          SERIES = int(os.environ.get("SERIES_ID", "2"))
+          EP = int(os.environ.get("EPISODE", "60"))
+          Q = os.environ.get("QUALITY", "720")
+          START = float(os.environ.get("START_S", "0"))
+          DUR = float(os.environ.get("DUR_S", "600"))
+          OUTDIR = Path("/tmp/out"); OUTDIR.mkdir(parents=True, exist_ok=True)
+          SRC = Path("/tmp/src.mp4")
+          CUT = OUTDIR / "hob60-720-first10m.mp4"
+
+          async def main():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              try:
+                  rows = await conn.fetch("SELECT * FROM episodes WHERE series_id=$1 AND episode_number=$2", SERIES, EP)
+              finally:
+                  await conn.close()
+              for r0 in rows:
+                  d = dict(r0)
+                  print({k: (str(v)[:40] if k == "file_id" else v) for k, v in d.items()})
+              for r0 in rows:
+                  d = dict(r0)
+                  if str(d.get("quality")) == Q and d.get("file_id"):
+                      return d["file_id"]
+              raise SystemExit("no row for quality " + Q)
+
+          fid = asyncio.run(main())
+          r = requests.get(f"{LOCAL}/bot{TOKEN}/getFile", params={"file_id": fid}, timeout=1200)
+          print("getFile", r.status_code, r.text[:300])
+          j = r.json()
+          if not j.get("ok"):
+              raise SystemExit("getFile failed")
+          fp = j["result"]["file_path"]
+          if not fp.startswith("/"):
+              fp = "/var/lib/telegram-bot-api/" + fp
+          if Path(fp).exists():
+              shutil.copyfile(fp, SRC)
+          else:
+              subprocess.run(["docker", "cp", "tba:" + fp, str(SRC)], check=True)
+          print("src size", SRC.stat().st_size)
+
+          def probe(p):
+              out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                                    "stream=codec_type,codec_name,width,height,r_frame_rate,channels,sample_rate"
+                                    ":format=duration,size,bit_rate", "-of", "json", str(p)],
+                                   capture_output=True, text=True)
+              print(p.name, "PROBE", out.stdout.replace("\n", " ")[:1500], out.stderr[:300])
+
+          probe(SRC)
+          subprocess.run(["ffmpeg", "-y", "-nostdin", "-ss", str(START), "-i", str(SRC), "-t", str(DUR),
+                          "-map", "0:v:0", "-map", "0:a:0?",
+                          "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+                          "-c:a", "copy", "-movflags", "+faststart", str(CUT)], check=True)
+          probe(CUT)
+          lv = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", str(CUT), "-af", "volumedetect", "-f", "null", "-"],
+                              capture_output=True, text=True)
+          for line in lv.stderr.splitlines():
+              if "mean_volume" in line or "max_volume" in line or "Audio:" in line:
+                  print(line.strip())
+          print("CUT_SIZE", CUT.stat().st_size)
+          PY
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hob60-720-10m
+          path: /tmp/out/*.mp4
+          compression-level: 0
+          retention-days: 2
