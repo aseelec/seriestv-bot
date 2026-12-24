@@ -1,0 +1,32 @@
+name: Mirror direct
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+        type: string
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Fetch from temp.sh (POST)
+        env:
+          U: ${{ inputs.url }}
+        run: |
+          set -x
+          curl -s -L -X POST --max-time 2400 -o /tmp/v.mp4 "$U" || true
+          ls -l /tmp/v.mp4
+          SZ=$(stat -c%s /tmp/v.mp4 || echo 0)
+          echo "SIZE=$SZ"
+          if [ "$SZ" -lt 100000000 ]; then echo too_small; exit 1; fi
+          head -c 16 /tmp/v.mp4 | xxd | head -2
+
+      - name: Upload to litterbox (72h)
+        run: |
+          set -x
+          curl -s --max-time 3000 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@/tmp/v.mp4" https://litterbox.catbox.moe/resources/internals/api.php | tee /tmp/lb.txt
+          echo
+          echo "LB_URL=$(cat /tmp/lb.txt)"
