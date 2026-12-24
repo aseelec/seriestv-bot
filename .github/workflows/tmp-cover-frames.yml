@@ -1,0 +1,143 @@
+name: Temp cover frames
+
+on:
+  workflow_dispatch:
+    inputs:
+      series_id:
+        required: true
+        type: string
+      episode_number:
+        required: true
+        type: string
+      quality:
+        required: false
+        default: "480"
+        type: string
+      times:
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q requests asyncpg pillow imageio-ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            FF=$(python -c "import imageio_ffmpeg,sys;sys.stdout.write(imageio_ffmpeg.get_ffmpeg_exe())")
+            sudo ln -sf "$FF" /usr/local/bin/ffmpeg
+          fi
+          ffmpeg -version | head -1
+
+      - name: Start local Bot API server
+        env:
+          TG_API_ID: "2040"
+          TG_API_HASH: "b18441a1ff607e10a989891a5462e627"
+        run: |
+          sudo mkdir -p /tmp/tg_ep && sudo chmod 777 /tmp/tg_ep
+          docker run -d --name tba -p 127.0.0.1:8081:8081 \
+            -e TELEGRAM_API_ID="$TG_API_ID" \
+            -e TELEGRAM_API_HASH="$TG_API_HASH" \
+            -e TELEGRAM_LOCAL=1 \
+            -v /tmp:/tmp \
+            aiogram/telegram-bot-api:latest
+          sleep 6
+          docker ps -a
+
+      - name: Extract frames
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SERIES_ID: ${{ inputs.series_id }}
+          EPISODE_NUMBER: ${{ inputs.episode_number }}
+          QUALITY: ${{ inputs.quality }}
+          TIMES: ${{ inputs.times }}
+        run: |
+          python3 - <<'PYEOF'
+          import asyncio, os, shutil, subprocess, json, sys
+          from pathlib import Path
+          import requests, asyncpg
+          from PIL import Image, ImageDraw
+
+          LOCAL = "http://127.0.0.1:8081"
+          TOKEN = os.environ["BOT_TOKEN"]
+          SID = int(os.environ["SERIES_ID"]); EP = int(os.environ["EPISODE_NUMBER"]); Q = os.environ["QUALITY"]
+          TIMES = [float(x) for x in os.environ.get("TIMES","").split(",") if x.strip()]
+
+          async def row():
+              dsn = os.environ["DATABASE_URL"].strip().replace("channel_binding=require&","").replace("&channel_binding=require","")
+              c = await asyncpg.connect(dsn)
+              try:
+                  r = await c.fetchrow("SELECT id, quality, file_id, source_chat_id, source_message_id, added_at, expires_at FROM episodes WHERE series_id=$1 AND episode_number=$2 AND quality=$3 AND deleted_at IS NULL ORDER BY id DESC", SID, EP, Q)
+                  rows = await c.fetch("SELECT id, quality, source_chat_id, source_message_id FROM episodes WHERE series_id=$1 AND episode_number=$2 ORDER BY quality", SID, EP)
+              finally:
+                  await c.close()
+              return r, rows
+
+          r, allrows = asyncio.run(row())
+          print("ROW:", dict(r) if r else None)
+          print("ALL:", [dict(x) for x in allrows])
+          assert r and r["file_id"], "no row/file_id"
+          g = requests.get(f"{LOCAL}/bot{TOKEN}/getFile", params={"file_id": r["file_id"]}).json()
+          print("getFile ok:", g.get("ok"), (g.get("description") or "")[:200])
+          fp = g["result"]["file_path"]
+          print("file_path:", fp, "size", g["result"].get("file_size"))
+          vid = Path("/tmp/tg_ep/vid.mp4"); vid.parent.mkdir(parents=True, exist_ok=True)
+          inside = fp if fp.startswith("/") else "/var/lib/telegram-bot-api/" + fp
+          if Path(inside).exists():
+              shutil.copyfile(inside, vid)
+          else:
+              subprocess.run(["docker","cp",f"tba:{inside}",str(vid)], check=True)
+          print("downloaded bytes", vid.stat().st_size)
+
+          p = subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height:format=duration","-of","json",str(vid)], capture_output=True, text=True)
+          print(p.stdout, p.stderr[-300:])
+          j = json.loads(p.stdout)
+          w = int(j["streams"][0]["width"]); h = int(j["streams"][0]["height"]); dur = float(j["format"]["duration"])
+          print("VIDEO", w, h, round(dur,2))
+
+          out = Path("frames_out"); out.mkdir(exist_ok=True)
+          def grab(t, path):
+              subprocess.run(["ffmpeg","-y","-loglevel","error","-ss",f"{t:.2f}","-i",str(vid),"-frames:v","1","-vf","scale=320:180",str(path)], check=True)
+
+          stamps = []
+          if TIMES:
+              for i,t in enumerate(TIMES):
+                  fp2 = out / f"t_{i:02d}_{t:.1f}s.jpg"; grab(t, fp2); stamps.append((t, fp2))
+          else:
+              n = 60
+              for i in range(n):
+                  t = dur * (0.02 + 0.96 * i/(n-1))
+                  fp2 = out / f"auto_{i:02d}_{t:.0f}s.jpg"; grab(t, fp2); stamps.append((t, fp2))
+
+          cols, rows = 5, 4
+          per = cols * rows
+          for si in range(0, len(stamps), per):
+              chunk = stamps[si:si+per]
+              rr = (len(chunk)+cols-1)//cols
+              sheet = Image.new("RGB", (cols*320, rr*(180+22)), (20,20,20))
+              d = ImageDraw.Draw(sheet)
+              for k,(t,fp2) in enumerate(chunk):
+                  im = Image.open(fp2)
+                  x = (k%cols)*320; y = (k//cols)*202
+                  sheet.paste(im, (x, y))
+                  d.text((x+4, y+184), f"{t:.1f}s", fill=(255,255,255))
+              sp = out / f"sheet_{si//per+1}.jpg"
+              sheet.save(sp, quality=85)
+              print("sheet", sp, sp.stat().st_size)
+          PYEOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames
+          path: frames_out
