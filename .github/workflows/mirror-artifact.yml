@@ -1,0 +1,35 @@
+name: Mirror artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+        type: string
+      label:
+        required: false
+        type: string
+        default: hob60-1080
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Fetch from temp.sh (POST)
+        env:
+          U: ${{ inputs.url }}
+        run: |
+          set -x
+          curl -s -L -X POST --max-time 2400 -o /tmp/v.mp4 "$U" || true
+          SZ=$(stat -c%s /tmp/v.mp4 || echo 0)
+          echo "SIZE=$SZ"
+          if [ "$SZ" -lt 100000000 ]; then echo too_small; exit 1; fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.label }}
+          path: /tmp/v.mp4
+          compression-level: 0
+          retention-days: 2
