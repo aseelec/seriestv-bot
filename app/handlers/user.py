@@ -54,12 +54,19 @@ WELCOME_TEXT = (
 WELCOME_EMPTY = WELCOME_TEXT + "\n\n⏳ ما في مسلسلات متاحة حالياً، تابعنا قريباً ✨"
 
 
+SUPPORT_BUTTON_TEXT = "📞 تواصل مع الدعم"
+
+
 def _series_keyboard(series: list[dict]) -> InlineKeyboardMarkup:
     buttons = [
         InlineKeyboardButton(text=f"🎬 {item['title']}", callback_data=f"series:{item['id']}")
         for item in series
     ]
-    return InlineKeyboardMarkup(inline_keyboard=chunk(buttons, 2))
+    rows = chunk(buttons, 2)
+    rows.append(
+        [InlineKeyboardButton(text=SUPPORT_BUTTON_TEXT, callback_data="support:new")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _quality_screen(episode: dict, qualities: list[dict]) -> tuple[str, InlineKeyboardMarkup]:

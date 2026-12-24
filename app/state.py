@@ -29,6 +29,10 @@ class AppState:
     pending_add: dict[int, dict[str, Any]] = field(default_factory=dict)
     pending_channel: dict[int, float] = field(default_factory=dict)
 
+    # Support flow: user_id -> start time; admin_id -> (support_message_id, start time).
+    pending_support: dict[int, float] = field(default_factory=dict)
+    pending_support_reply: dict[int, tuple[int, float]] = field(default_factory=dict)
+
     # Simple double-click guard: (user_id, episode_id) -> monotonic time.
     recent_deliveries: dict[tuple[int, int], float] = field(default_factory=dict)
 

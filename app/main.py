@@ -20,6 +20,7 @@ from .guards import PrivateChatsOnly
 from .handlers.admin import build_admin_router
 from .handlers.admin_tags import build_admin_tag_router
 from .handlers.channel import build_channel_router
+from .handlers.support import build_support_router
 from .handlers.user import build_user_router
 from .scheduler import cleanup_expired, scheduler_loop
 from .state import AppState
@@ -36,6 +37,7 @@ ADMIN_COMMANDS = [
     BotCommand(command="setchannel", description="ربط قناة الحلقات"),
     BotCommand(command="cleanup", description="حذف الحلقات المنتهية"),
     BotCommand(command="stats", description="الإحصاءات"),
+    BotCommand(command="support", description="رسائل الدعم الجديدة"),
     BotCommand(command="admin", description="أوامر الإدارة"),
     BotCommand(command="id", description="معرفاتك"),
 ]
@@ -50,6 +52,7 @@ def build_dispatcher(state: AppState) -> Dispatcher:
     private_only = PrivateChatsOnly()
     dp.message.outer_middleware(private_only)
     dp.callback_query.outer_middleware(private_only)
+    dp.include_router(build_support_router(state))
     dp.include_router(build_admin_tag_router(state))
     dp.include_router(build_admin_router(state))
     dp.include_router(build_user_router(state))
