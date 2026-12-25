@@ -36,7 +36,6 @@ ADMIN_COMMANDS = [
     BotCommand(command="delseries", description="حذف مسلسل"),
     BotCommand(command="setchannel", description="ربط قناة الحلقات"),
     BotCommand(command="cleanup", description="حذف الحلقات المنتهية"),
-    BotCommand(command="stats", description="الإحصاءات"),
     BotCommand(command="support", description="رسائل الدعم الجديدة"),
     BotCommand(command="admin", description="أوامر الإدارة"),
     BotCommand(command="id", description="معرفاتك"),

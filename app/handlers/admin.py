@@ -3,7 +3,6 @@ from __future__ import annotations
 import html
 import logging
 import time
-from datetime import datetime, timezone
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus, ChatType
@@ -28,10 +27,6 @@ from ..utils import (
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
-# Caps that keep /stats one short message (about 40 lines at most).
-MAX_STATS_DOWNLOAD_SERIES_LINES = 10
-MAX_STATS_SERIES_LINES = 10
-
 
 def admin_help_text() -> str:
     return (
@@ -44,7 +39,6 @@ def admin_help_text() -> str:
         "<code>/addep رقم_المسلسل رقم_الحلقة [1080|720|480] [عنوان]</code> — إضافة حلقة يدويًا بجودة اختيارية (الافتراضي 720) ثم أرسل الفيديو\n"
         "<code>/delepe رقم_المسلسل رقم_الحلقة [1080|720|480]</code> — حذف حلقة (أو جودة واحدة منها) من القاعدة ومسح رسالتها من القناة\n"
         "<code>/cleanup</code> — حذف الحلقات المنتهية الآن\n"
-        "<code>/stats</code> — إحصاءات\n"
         "<code>/id</code> — معرفك ومعرف المحادثة\n\n"
         "رفع الحلقة في المحادثة: أرسل رسالة فيها الوسم والجودة مثل <code>#s2e59 1080</code> ثم أرسل الفيديو بعدها "
         "(ولو مُعاد توجيهه) — يُسجَّل الحلقة 59 بجودة 1080. كرّر لكل جودة تحتاجها (1080 أو 720 أو 480).\n"
@@ -53,73 +47,6 @@ def admin_help_text() -> str:
         "لتحديد الجودة أضف <code>1080p</code> أو <code>720p</code> أو <code>480p</code> في الكابشن (مثلًا <code>#s2e59 1080p</code>). "
         "و<code>#s2</code> يأخذ رقم الحلقة التالي. بدون رمز بيوصلك زر تختار منه المسلسل."
     )
-
-
-def format_stats_message(
-    stats: dict[str, int],
-    deliveries: list[dict],
-    subscriptions: list[dict],
-) -> str:
-    """Build the /stats message: totals, total downloads per series
-    (all episodes and qualities together), and bell subscribers per series."""
-    lines = [
-        "<b>الإحصاءات</b>",
-        f"المستخدمون: {stats['users_total']} (اليوم {stats['users_today']})",
-        f"المسلسلات: {stats['series_total']} (مفعّل {stats['series_active']})",
-        f"الحلقات المتاحة: {stats['episodes_active']} "
-        f"(محذوفة {stats['episodes_deleted']})",
-        f"مرات الإرسال: {stats['deliveries_total']} (اليوم {stats['deliveries_today']})",
-        "",
-        "<b>تحميلات كل مسلسل</b>",
-    ]
-
-    by_series: dict[int, dict] = {}
-    for row in deliveries:
-        series_id = int(row["series_id"])
-        item = by_series.get(series_id)
-        if item is None:
-            item = {
-                "series_id": series_id,
-                "series_title": str(row["series_title"]),
-                "deliveries": 0,
-            }
-            by_series[series_id] = item
-        item["deliveries"] += int(row["deliveries"])
-
-    ordered = sorted(
-        by_series.values(),
-        key=lambda item: (-item["deliveries"], item["series_id"]),
-    )
-    if not ordered:
-        lines.append("ما في تحميلات بعد.")
-    else:
-        for item in ordered[:MAX_STATS_DOWNLOAD_SERIES_LINES]:
-            lines.append(
-                f"«{html.escape(str(item['series_title']))}»: "
-                f"{int(item['deliveries'])} تحميل"
-            )
-        hidden = ordered[MAX_STATS_DOWNLOAD_SERIES_LINES:]
-        if hidden:
-            lines.append(
-                f"و {len(hidden)} مسلسل ثاني "
-                f"({sum(int(item['deliveries']) for item in hidden)} تحميل)."
-            )
-
-    lines.append("")
-    lines.append("<b>مفعّلو الجرس 🔔</b>")
-    if not subscriptions:
-        lines.append("ما في مسلسلات.")
-    else:
-        for item in subscriptions[:MAX_STATS_SERIES_LINES]:
-            lines.append(
-                f"«{html.escape(str(item['series_title']))}»: "
-                f"{int(item['subscribers'])}"
-            )
-        hidden_series = subscriptions[MAX_STATS_SERIES_LINES:]
-        if hidden_series:
-            lines.append(f"و {len(hidden_series)} مسلسل ثاني.")
-
-    return "\n".join(lines)
 
 
 class IsAdmin(BaseFilter):
@@ -458,23 +385,6 @@ def build_admin_router(state: AppState) -> Router:
         await message.answer(
             f"تم فحص الحلقات المنتهية: حذفت {result['deleted']} حلقة "
             f"({result['removed_from_channel']} من القناة).",
-            link_preview_options=NO_PREVIEW,
-        )
-
-    @router.message(Command("stats"))
-    async def cmd_stats(message: Message) -> None:
-        local_now = datetime.now(state.settings.tz)
-        today_start = (
-            local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-            .astimezone(timezone.utc)
-            .replace(microsecond=0)
-            .isoformat()
-        )
-        stats = await state.db.stats(today_start)
-        deliveries = await state.db.delivery_breakdown_by_episode()
-        subscriptions = await state.db.subscription_counts()
-        await message.answer(
-            format_stats_message(stats, deliveries, subscriptions),
             link_preview_options=NO_PREVIEW,
         )
 
