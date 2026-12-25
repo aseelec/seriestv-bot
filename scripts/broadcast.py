@@ -19,12 +19,16 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import asyncpg
 import requests
 
-MESSAGE = (
-    "\u2705 \u0627\u0644\u062d\u0645\u062f \u0644\u0644\u0647\u060c \u0627\u0644\u0628\u0648\u062a \u0631\u062c\u0639 \u064a\u0639\u0645\u0644 \u0628\u0634\u0643\u0644 \u0637\u0628\u064a\u0639\u064a!\n\n"
-    "\U0001f3ac \u0643\u0644 \u0627\u0644\u062d\u0644\u0642\u0627\u062a \u0645\u062a\u0648\u0641\u0631\u0629 \u0627\u0644\u0622\u0646 \u2014 \u0648\u0623\u0643\u062b\u0631 \u0645\u0646 \u062c\u0648\u062f\u0629 (720 \u0648480) \u0644\u062a\u062e\u062a\u0627\u0631 \u0627\u0644\u0623\u0646\u0633\u0628 \u0644\u0643\n"
-    "\U0001f680 \u062c\u0631\u0651\u0628 \u0645\u0646 \u062c\u062f\u064a\u062f: \u0627\u0636\u063a\u0637 /start \u0648\u0627\u062e\u062a\u0631 \u062d\u0644\u0642\u062a\u0643\n\n"
-    "\U0001f37f \u0645\u0634\u0627\u0647\u062f\u0629 \u0645\u0645\u062a\u0639\u0629 \U0001f339"
+DEFAULT_MESSAGE = (
+    "\U0001f4e2 \u062a\u0646\u0648\u064a\u0647\n"
+    "\u0633\u064a\u062a\u0645 \u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u0628\u0648\u062a \u0645\u0624\u0642\u062a\u0627\u064b \u0641\u062c\u0631 \u0627\u0644\u064a\u0648\u0645 \u0644\u0645\u062f\u0629 \u0646\u0635\u0641 \u0633\u0627\u0639\u0629 \u0644\u0644\u0635\u064a\u0627\u0646\u0629.\n"
+    "\u0634\u0643\u0631\u0627\u064b \u0644\u062a\u0641\u0647\u0645\u0643\u0645 \U0001f339"
 )
+
+
+def get_message() -> str:
+    text = os.environ.get("BROADCAST_TEXT", "").replace("\\n", "\n").strip()
+    return text or DEFAULT_MESSAGE
 
 
 def build_dsn(url: str) -> tuple[str, str]:
@@ -85,6 +89,7 @@ async def main() -> int:
     delay = float(os.environ.get("DELAY_SECONDS", "0.05"))
     dry_run = os.environ.get("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
     limit = int(os.environ.get("LIMIT", "0") or 0)
+    message = get_message()
     broadcast_id = (
         os.environ.get("BROADCAST_ID", "").strip()
         or datetime.now(timezone.utc).strftime("broadcast-%Y%m%d%H%M")
@@ -134,6 +139,7 @@ async def main() -> int:
         f"users={len(users)} already_done={len(done)} to_send={len(todo)} dry_run={dry_run} broadcast_id={broadcast_id}",
         flush=True,
     )
+    print(f"message={message!r}", flush=True)
     if dry_run:
         await conn.close()
         print(f"BROADCAST_RESULT dry_run total={len(users)} todo={len(todo)}", flush=True)
@@ -158,7 +164,7 @@ async def main() -> int:
         batch.clear()
 
     for i, uid in enumerate(todo, 1):
-        status, detail = await asyncio.to_thread(send_one, session, api, token, uid, MESSAGE)
+        status, detail = await asyncio.to_thread(send_one, session, api, token, uid, message)
         counts[status] = counts.get(status, 0) + 1
         if status == "failed" and len(failures) < 30:
             failures.append((uid, detail))

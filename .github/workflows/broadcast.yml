@@ -8,6 +8,11 @@ on:
         required: false
         default: "bot-back-2026-12-23"
         type: string
+      text:
+        description: "Message text (use \\n for new lines); empty = default text"
+        required: false
+        default: ""
+        type: string
       dry_run:
         description: "Dry run (count users only, no sends)"
         required: false
@@ -55,6 +60,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           BROADCAST_ID: ${{ inputs.broadcast_id }}
+          BROADCAST_TEXT: ${{ inputs.text }}
           DRY_RUN: ${{ inputs.dry_run }}
           LIMIT: ${{ inputs.limit }}
           BOT_API_BASE: "http://127.0.0.1:8081"
