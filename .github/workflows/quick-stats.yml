@@ -1,0 +1,58 @@
+name: Quick bot stats
+
+on:
+  workflow_dispatch:
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q asyncpg
+      - name: Query stats
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import asyncio, os
+          from datetime import datetime, timezone
+          from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+          from zoneinfo import ZoneInfo
+          import asyncpg
+
+          def dsn_of(url):
+              parts = urlsplit(url)
+              q = dict(parse_qsl(parts.query))
+              sslmode = (q.pop("sslmode", "") or "require").strip().lower()
+              q.pop("channel_binding", None)
+              q.pop("target_session_attrs", None)
+              return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(q), parts.fragment)), sslmode
+
+          async def main():
+              dsn, sslmode = dsn_of(os.environ["DATABASE_URL"].strip())
+              conn = await asyncpg.connect(dsn, ssl=sslmode, timeout=30)
+              tz = ZoneInfo("Africa/Khartoum")
+              now_local = datetime.now(tz)
+              start = now_local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).replace(microsecond=0).isoformat()
+              now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+              one = lambda q: conn.fetchval(q)
+              print("now_local:", now_local.strftime("%Y-%m-%d %H:%M"))
+              print("users_total:", await one("SELECT COUNT(*) FROM users"))
+              print("users_today:", await one("SELECT COUNT(*) FROM users WHERE joined_at >= $1"), start)
+              print("series_total:", await one("SELECT COUNT(*) FROM series"), "active:", await one("SELECT COUNT(*) FROM series WHERE is_active = 1"))
+              print("episodes_active:", await one("SELECT COUNT(*) FROM (SELECT DISTINCT series_id, episode_number FROM episodes WHERE deleted_at IS NULL AND expires_at > $1) t", now),
+                    "total:", await one("SELECT COUNT(*) FROM (SELECT DISTINCT series_id, episode_number FROM episodes WHERE deleted_at IS NULL) t"),
+                    "deleted:", await one("SELECT COUNT(*) FROM (SELECT DISTINCT series_id, episode_number FROM episodes WHERE deleted_at IS NOT NULL) t"))
+              print("deliveries_total:", await one("SELECT COUNT(*) FROM deliveries"))
+              print("deliveries_today:", await one("SELECT COUNT(*) FROM deliveries WHERE delivered_at >= $1"), start)
+              rows = await conn.fetch("SELECT s.title, COUNT(d.id) AS c FROM deliveries d JOIN episodes e ON e.id=d.episode_id JOIN series s ON s.id=e.series_id GROUP BY s.title ORDER BY c DESC")
+              print("downloads_by_series:", "; ".join(f"{r['title']}: {r['c']}" for r in rows))
+              rows = await conn.fetch("SELECT s.title, COUNT(sb.user_id) AS c FROM series s LEFT JOIN subscriptions sb ON sb.series_id=s.id GROUP BY s.id, s.title, s.sort_order ORDER BY s.sort_order, s.id")
+              print("subs_by_series:", "; ".join(f"{r['title']}: {r['c']}" for r in rows))
+              print("support_unreplied:", await one("SELECT COUNT(*) FROM support_messages WHERE replied = 0"))
+              await conn.close()
+          asyncio.run(main())
+          PY
