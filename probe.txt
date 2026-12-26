@@ -1,0 +1,6 @@
+== https://bid.tgads.live/bot-request
+[{"buttonText":"Explore","clickUrl":"https://c.tgads.live/c?cid=11ae01a7-9049-4a4d-b7c2-e5d49e584ca8\u0026u=aHR0cHM6Ly95aC55b21lcmV0aHlscy5xcG9uL2lTZkFKdFR6T2pRaDFQUDYvMTU5MDE3P3BhcmFtXzQ9RVFZOFlWJnBhcmFtXzU9MTFhZTAxYTctOTA0OS00YTRkLWI3YzItZTVkNDllNTg0Y2E4CTUyLjE1NS40Ni4yNDgJMQlFUVk4WVY\u0026exp=1798403154\u0026sig=qpm1v80nHQZ-zkA69J6pT1Krdh6X32rdnhWx3E_8TQc\u0026crid=41341\u0026s=AgJsIEszol4fdPl-vdcPES7YalqIJmp9CN8X7geCTKGQeug8p63bFPDYHuIgV9zY0lDzOc4ME8lQsp5rPF1e0EvP4-B5bq-H0Ovsd6H5tKy6tjkZCWOsphEVFl68J-cLIuPAHREZRyxZm2BIqPCdB_6YcSn5yk5dR8QdmrpvpIYcGjY_hbYP","id":"11ae01a7-9049-4a4d-b7c2-e5d49e584ca8","image":"https://c.tgads.live/i?iid=11ae01a7-9049-4a4d-b7c2-e5d49e584ca8\u0026u=aHR0cHM6Ly9jZG4ubm92ZXRlY2h0Zy5zcGFjZS9jcmVhdGl2ZXMvaW1hZ2VzLzE4MGVjNmM3OWVkMTM1YWNlY2YzYmFkMDY5YzBkZmQwLndlYnA\u0026exp=1798403154\u0026sig=pyJKpsMaq092X4lGRTd_2jtpO6D8FapoDq1blh8OJA8\u0026s=AgJsIEszol4fdPl-vdcPES7YalqIJmp9CN8X7geCTKGQeug8p63bFPDYHuIgV9zY0lDzOc4ME8lQsp5rPF1e0EvP4-B5bq-H0Ovsd6H5tKy6tjkZCWOsphEVFl68J-cLIuPAHREZRyxZm2BIqPCdB_6YcSn5yk5dR8QdmrpvpIYcGjY_hbYP","text":"Explore something new\nSponsored recommendations. Tap to explore."}]
+HTTP 200
+== https://bid.tgads.live/bid-request
+{"error":"widget channel forbidden"}
+HTTP 403
