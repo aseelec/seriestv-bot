@@ -147,6 +147,17 @@ def create_app(state: AppState, dp: Dispatcher) -> FastAPI:
     async def healthz() -> dict[str, bool]:
         return {"ok": True}
 
+    @app.get("/reward")
+    async def reward(userid: str = "") -> dict[str, bool]:
+        """AdsGram's optional server callback: acknowledge the reward event.
+
+        AdsGram calls this URL with the Telegram id in place of [userId].
+        Delivery itself is gated by the Mini App's own token, so this endpoint
+        only records the event and answers OK.
+        """
+        log.info("adsgram reward callback userid=%s", userid)
+        return {"ok": True}
+
     @app.get("/")
     async def root() -> dict[str, str]:
         return {"service": "seriestv-bot", "status": "ok"}
