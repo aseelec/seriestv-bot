@@ -1,0 +1,47 @@
+name: Block Telegram popups too
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extend the suppressor
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("docs/index.html")
+          s = p.read_text(encoding="utf-8")
+          old = '<script>window.alert = function () {};</script>'
+          assert old in s, "marker missing"
+          new = (
+              '<script>'
+              'window.alert = function () {};'
+              'window.confirm = function () { return false; };'
+              'try {'
+              'var tw = window.Telegram && window.Telegram.WebApp;'
+              'if (tw) {'
+              'tw.showAlert = function () {};'
+              'tw.showPopup = function () {};'
+              'tw.showConfirm = function () {};'
+              '}'
+              '} catch (e) {}'
+              '</script>'
+          )
+          s = s.replace(old, new, 1)
+          p.write_text(s, encoding="utf-8")
+          print("patched")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add docs/index.html
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "fix(pages): block Telegram popups from the ad SDK too"
+          git push
