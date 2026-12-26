@@ -1,0 +1,38 @@
+name: Telegram userbot login
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "send or verify"
+        required: true
+        type: string
+      code:
+        description: "login code"
+        required: false
+        type: string
+      phone_code_hash:
+        description: "hash from send step"
+        required: false
+        type: string
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: pip install --quiet telethon
+      - name: Run login step
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          PHONE: "249903347906"
+          ACTION: ${{ inputs.action }}
+          CODE: ${{ inputs.code }}
+          HASH: ${{ inputs.phone_code_hash }}
+        run: python scripts/tg_login.py
