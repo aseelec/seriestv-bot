@@ -19,6 +19,13 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on")
+
+
 def _parse_admin_ids(raw: str) -> tuple[int, ...]:
     ids: list[int] = []
     for part in raw.replace(" ", ",").split(","):
@@ -57,6 +64,7 @@ class Settings:
     port: int
     log_level: str
     database_url: str = ""
+    ad_gate: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -82,6 +90,7 @@ class Settings:
             port=_env_int("PORT", 8000),
             log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO",
             database_url=os.getenv("DATABASE_URL", "").strip(),
+            ad_gate=_env_bool("AD_GATE", False),
         )
 
     @property
