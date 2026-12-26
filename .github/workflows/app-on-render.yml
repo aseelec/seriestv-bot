@@ -1,0 +1,89 @@
+name: Serve mini app page on Render
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add app/miniapp.py and wire it in main.py
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          Path("app/miniapp.py").write_text(
+              '''from __future__ import annotations
+
+import logging
+
+import aiohttp
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+
+log = logging.getLogger(__name__)
+
+PAGE_URL = "https://series-tv-oj.app.pally.site/"
+PAGE_ORIGIN = "https://series-tv-oj.app.pally.site"
+
+_cache: dict[str, str] = {}
+
+
+async def _fetch_page() -> str:
+    if "html" in _cache:
+        return _cache["html"]
+    timeout = aiohttp.ClientTimeout(total=15)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.get(PAGE_URL) as response:
+            response.raise_for_status()
+            html = await response.text()
+    html = html.replace('src="/_pally/', f'src="{PAGE_ORIGIN}/_pally/')
+    html = html.replace('href="/_pally/', f'href="{PAGE_ORIGIN}/_pally/')
+    _cache["html"] = html
+    return html
+
+
+FALLBACK = (
+    "<!doctype html><meta charset='utf-8'>"
+    "<body style='background:#0a0910;color:#f7f2e6;text-align:center;"
+    "font-family:sans-serif;padding-top:4rem'>"
+    "<h1>Series TV</h1></body>"
+)
+
+
+def register_routes(app: FastAPI) -> None:
+    @app.get("/app")
+    async def mini_app() -> HTMLResponse:
+        try:
+            html = await _fetch_page()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not load the mini app page: %s", exc)
+            return HTMLResponse(FALLBACK)
+        return HTMLResponse(html)
+''',
+              encoding="utf-8",
+          )
+
+          p = Path("app/main.py")
+          s = p.read_text(encoding="utf-8")
+          old_imp = "from . import adflow"
+          assert old_imp in s, "import line not found"
+          s = s.replace(old_imp, "from . import adflow, miniapp", 1)
+          old_reg = "    adflow.register_routes(app, state)"
+          assert old_reg in s, "register call not found"
+          s = s.replace(old_reg, old_reg + "\n    miniapp.register_routes(app)", 1)
+          p.write_text(s, encoding="utf-8")
+          print("done")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add app/miniapp.py app/main.py
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "feat: serve the mini app page at /app on Render"
+          git push
