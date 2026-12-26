@@ -115,19 +115,26 @@ async def main() -> None:
     first_ep = (os.environ.get("FIRST_EP") or "").strip()
     last_ep = (os.environ.get("LAST_EP") or first_ep).strip()
     quals = [q.strip() for q in (os.environ.get("QUALITIES") or "4xx,720,1080").split(",") if q.strip()]
-    spacing = int(os.environ.get("SPACING") or "8")
+    spacing = int(os.environ.get("SPACING") or "12")
+    max_items = int(os.environ.get("MAX_ITEMS") or "24")
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
     try:
         me = await client.get_me()
-        print("logged in as", me.username, me.id, "qualities", quals, flush=True)
+        print("logged in as", me.username, me.id, "qualities", quals, "max", max_items, flush=True)
         entity = await client.get_entity(WYAY)
         bot = await client.get_entity(OUR_BOT)
         done = 0
         failed = []
+        processed = 0
+        stop = False
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
+            if stop:
+                break
             qmsg = None
             for want in quals:
+                if stop:
+                    break
                 ok = False
                 for attempt in range(4):
                     try:
@@ -144,7 +151,7 @@ async def main() -> None:
                         if ok:
                             break
                     except FloodWaitError as e:
-                        wait = int(getattr(e, "seconds", 60)) + 10
+                        wait = int(getattr(e, "seconds", 60)) + 15
                         print("ep", ep, want, "flood wait", wait, flush=True)
                         await asyncio.sleep(wait)
                         qmsg = None
@@ -156,8 +163,13 @@ async def main() -> None:
                     done += 1
                 else:
                     failed.append(f"{ep}:{want}")
+                processed += 1
                 await asyncio.sleep(spacing)
-        print("FINISHED done=", done, "failed=", failed, flush=True)
+                if processed >= max_items:
+                    print("REST: stopping after", processed, "items", flush=True)
+                    stop = True
+                    break
+        print("FINISHED done=", done, "failed=", failed, "last_ep=", ep, flush=True)
     finally:
         await client.disconnect()
 
