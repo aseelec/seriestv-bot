@@ -1,0 +1,27 @@
+name: Wire posters
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Patch files
+        run: python scripts/patch_posters.py
+      - name: Compile check
+        run: python -m compileall -q app
+      - name: Commit
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add -A
+          git commit -m "feat: /start banner and per-series posters" || exit 0
+          git push
