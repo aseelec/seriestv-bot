@@ -1,0 +1,34 @@
+name: Drop blocking Google Fonts link
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove the fonts stylesheet
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("docs/index.html")
+          s = p.read_text(encoding="utf-8")
+          before = len(s)
+          s = re.sub(r'<link rel="preconnect"[^>]*>\n?', '', s)
+          s = re.sub(r'<link rel="stylesheet" href="https://fonts\.googleapis\.com/[^"]*"[^>]*>\n?', '', s)
+          p.write_text(s, encoding="utf-8")
+          print(before - len(s), "bytes removed")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add docs/index.html
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "perf(pages): drop the blocking Google Fonts stylesheet"
+          git push
