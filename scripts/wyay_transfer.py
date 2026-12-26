@@ -31,7 +31,7 @@ def render_get_env(key: str) -> str:
 def dump(msg) -> str:
     parts = []
     if msg.raw_text:
-        parts.append("TEXT: " + msg.raw_text.replace("\n", " | ")[:200])
+        parts.append("TEXT: " + msg.raw_text.replace("\n", " | ")[:160])
     if getattr(msg, "media", None):
         parts.append("MEDIA: " + type(msg.media).__name__)
         f = getattr(msg, "file", None)
@@ -75,6 +75,18 @@ async def find_episode_msg(client, entity, start_msg, ep: str):
     return msg if ep in button_texts(msg) else None
 
 
+async def wait_quality(client, entity, ep, tries=5):
+    for _ in range(tries):
+        await asyncio.sleep(3)
+        for m in await client.get_messages(entity, limit=4):
+            if pick_4xx(button_texts(m)):
+                return m
+    print("ep", ep, "no quality msg; latest:")
+    for m in await client.get_messages(entity, limit=3):
+        print("   ", dump(m))
+    return None
+
+
 async def main() -> None:
     action = (os.environ.get("ACTION") or "probe").strip().lower()
     series = (os.environ.get("SERIES") or "").strip()
@@ -86,6 +98,7 @@ async def main() -> None:
         me = await client.get_me()
         print("logged in as", me.username, me.id)
         entity = await client.get_entity(WYAY)
+        bot = await client.get_entity(OUR_BOT)
         await client.send_message(entity, "/start " + series)
         await asyncio.sleep(6)
         msgs = await client.get_messages(entity, limit=6)
@@ -95,6 +108,8 @@ async def main() -> None:
                 card = m
         if not card:
             print("no card found")
+            for m in msgs:
+                print("   ", dump(m))
             return
         print("card", card.id)
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
@@ -103,33 +118,31 @@ async def main() -> None:
                 print("ep", ep, "not found")
                 continue
             await emsg.click(text=str(ep))
-            await asyncio.sleep(4)
-            qmsg = None
-            for m in await client.get_messages(entity, limit=3):
-                if pick_4xx(button_texts(m)):
-                    qmsg = m
-                    break
+            qmsg = await wait_quality(client, entity, ep)
             if not qmsg:
-                print("ep", ep, "no quality msg")
                 continue
             qlabel = pick_4xx(button_texts(qmsg))
             print("ep", ep, "quality", qlabel)
             await qmsg.click(text=qlabel)
-            await asyncio.sleep(25)
-            fresh = await client.get_messages(entity, limit=4)
             files = []
-            for m in fresh:
-                print("GEN", ep, dump(m))
-                if getattr(m, "media", None) and getattr(m, "file", None) and (
-                    m.file.mime_type or ""
-                ).startswith("video"):
-                    files.append(m)
+            for _ in range(6):
+                await asyncio.sleep(5)
+                for m in await client.get_messages(entity, limit=4):
+                    if getattr(m, "media", None) and getattr(m, "file", None):
+                        mt = m.file.mime_type or ""
+                        if mt.startswith("video") and m.id not in [f.id for f in files]:
+                            files.append(m)
+                if files:
+                    break
+            for m in files:
+                print("GOT", ep, m.id, m.file.name, m.file.size)
             if action == "run" and files:
-                bot = await client.get_entity(OUR_BOT)
                 res = await client.forward_messages(bot, [m.id for m in files])
-                print("FORWARDED", ep, len(files), "->", res.id if not isinstance(res, list) else [r.id for r in res])
+                ids = res.id if not isinstance(res, list) else [r.id for r in res]
+                print("FORWARDED", ep, len(files), "->", ids)
             elif action == "probe_q":
                 break
+            await asyncio.sleep(3)
     finally:
         await client.disconnect()
 
