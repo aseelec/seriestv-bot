@@ -1,0 +1,51 @@
+name: Render point DATABASE_URL at the new Neon (ohio) and deploy
+
+on:
+  workflow_dispatch:
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Put DATABASE_URL on Render and wait for live
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          NEW_URL: ${{ secrets.NEW_DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.error
+          API = "https://api.render.com/v1"
+          KEY = os.environ["RENDER_API_KEY"].strip()
+          SVC = "srv-dclfh4e1egvs73bnnk2g"
+          value = os.environ["NEW_URL"].strip()
+
+          def req(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              r = urllib.request.Request(
+                  API + path, data=data, method=method,
+                  headers={"Authorization": "Bearer " + KEY,
+                           "Accept": "application/json",
+                           "Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(r, timeout=60) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if raw.strip() else None)
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          st, res = req("PUT", f"/services/{SVC}/env-vars/DATABASE_URL", {"value": value})
+          print("PUT DATABASE_URL status:", st)
+          st, dep = req("POST", f"/services/{SVC}/deploys", {"clearCache": "do_not_clear"})
+          did = (dep.get("deploy", dep) if isinstance(dep, dict) else {}).get("id")
+          print("deploy id:", did)
+          status = None
+          for i in range(80):
+              time.sleep(15)
+              _, d = req("GET", f"/services/{SVC}/deploys/{did}")
+              dd = d.get("deploy", d) if isinstance(d, dict) else {}
+              status = dd.get("status")
+              if status in ("live", "build_failed", "update_failed", "canceled", "deactivated", "pre_deploy_failed"):
+                  break
+          print("FINAL:", status)
+          PY
