@@ -138,7 +138,7 @@ async def _series_screen(
         episode_buttons: list[InlineKeyboardButton] = []
         for choice in choices:
             # 4 أزرار في الصف الواحد (الحلقات المتاحة لا تتجاوز 4 عادةً)
-            label = f"▶️ الحلقة {choice['episode_number']}"
+            label = f"الحلقة {choice['episode_number']}"
             episode_buttons.append(
                 InlineKeyboardButton(
                     text=label, callback_data=f"ep:{choice['episode']['id']}"
