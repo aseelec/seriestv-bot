@@ -328,7 +328,38 @@ body { letter-spacing: normal; }
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;700;800&display=swap">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script>window.alert = function () {};window.confirm = function () { return false; };try {var tw = window.Telegram && window.Telegram.WebApp;if (tw) {tw.showAlert = function () {};tw.showPopup = function () {};tw.showConfirm = function () {};}} catch (e) {}</script>
+<script>
+(function () {
+  function dropAll(data) {
+    try {
+      var txt = typeof data === 'string' ? data : JSON.stringify(data);
+      return txt.indexOf('AdsgramError') !== -1;
+    } catch (e) { return false; }
+  }
+  function wrap() {
+    var proxy = window.TelegramWebviewProxy;
+    if (proxy && typeof proxy.postEvent === 'function' && !proxy.__adsGuard) {
+      var orig = proxy.postEvent.bind(proxy);
+      proxy.postEvent = function (name, data) {
+        if (name === 'web_app_open_popup' && dropAll(data)) return;
+        return orig(name, data);
+      };
+      proxy.__adsGuard = true;
+    }
+  }
+  wrap();
+  setInterval(wrap, 300);
+  try {
+    if (window.parent && window.parent !== window && window.parent.postMessage) {
+      var pOrig = window.parent.postMessage.bind(window.parent);
+      window.parent.postMessage = function (data, origin) {
+        if (dropAll(data)) return;
+        return pOrig(data, origin);
+      };
+    }
+  } catch (e) {}
+})();
+window.alert = function () {};window.confirm = function () { return false; };try {var tw = window.Telegram && window.Telegram.WebApp;if (tw) {tw.showAlert = function () {};tw.showPopup = function () {};tw.showConfirm = function () {};}} catch (e) {}</script>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
 <section class="stv" lang="ar" dir="rtl" aria-labelledby="stvTitle">
   <img class="stv-logo" src="logo.png" alt="شعار SeriesTV" width="200" height="200" fetchpriority="high" decoding="async">
