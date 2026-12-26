@@ -5,6 +5,7 @@ import re
 import urllib.request
 
 from telethon import TelegramClient
+from telethon.errors import FloodWaitError
 from telethon.sessions import StringSession
 
 API_ID = int(os.environ["TG_API_ID"].strip())
@@ -124,6 +125,7 @@ async def main() -> None:
     first_ep = (os.environ.get("FIRST_EP") or "").strip()
     last_ep = (os.environ.get("LAST_EP") or first_ep).strip()
     quals = [q.strip() for q in (os.environ.get("QUALITIES") or "4xx,720,1080").split(",") if q.strip()]
+    spacing = int(os.environ.get("SPACING") or "10")
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
     try:
@@ -136,9 +138,14 @@ async def main() -> None:
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
             for want in quals:
                 ok = False
-                for attempt in range(2):
+                for attempt in range(4):
                     try:
                         ok = await one(client, entity, bot, series, ep, want)
+                    except FloodWaitError as e:
+                        wait = int(getattr(e, "seconds", 60)) + 10
+                        print("ep", ep, want, "flood wait", wait, flush=True)
+                        await asyncio.sleep(wait)
+                        ok = False
                     except Exception as exc:  # noqa: BLE001
                         print("ep", ep, want, "error:", type(exc).__name__, str(exc)[:100], flush=True)
                         ok = False
@@ -149,7 +156,7 @@ async def main() -> None:
                     done += 1
                 else:
                     failed.append(f"{ep}:{want}")
-                await asyncio.sleep(4)
+                await asyncio.sleep(spacing)
         print("FINISHED done=", done, "failed=", failed, flush=True)
     finally:
         await client.disconnect()
