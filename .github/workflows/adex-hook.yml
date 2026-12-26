@@ -1,0 +1,72 @@
+name: Show Adexium ad after each episode
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add hooks
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          a = Path("app/adflow.py")
+          s = a.read_text(encoding="utf-8")
+          anchor = '    return JSONResponse({"ok": True}, headers=HEADERS)'
+          assert anchor in s
+          hook = (
+              '    try:\n'
+              '        import asyncio\n'
+              '\n'
+              '        from . import adex\n'
+              '\n'
+              '        asyncio.create_task(adex.send_adex_ad_by_id(state, user_id))\n'
+              '    except Exception:  # noqa: BLE001\n'
+              '        pass\n'
+          )
+          if "adex.send_adex_ad_by_id" not in s:
+              s = s.replace(anchor, hook + anchor, 1)
+              a.write_text(s, encoding="utf-8")
+              print("adflow hooked")
+
+          u = Path("app/handlers/user.py")
+          t = u.read_text(encoding="utf-8")
+          anchor2 = '            await _safe_reply(callback.message, "\U0001f37f مشاهدة ممتعة!\\n\\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية")'
+          assert anchor2 in t, "farewell line not found"
+          hook2 = (
+              '            try:\n'
+              '                import asyncio\n'
+              '\n'
+              '                from .. import adex\n'
+              '\n'
+              '                asyncio.create_task(\n'
+              '                    adex.send_adex_ad(\n'
+              '                        state,\n'
+              '                        user_id=callback.from_user.id,\n'
+              '                        language=(callback.from_user.language_code or "ar"),\n'
+              '                        is_premium=bool(getattr(callback.from_user, "is_premium", False)),\n'
+              '                        first_name=(callback.from_user.first_name or ""),\n'
+              '                    )\n'
+              '                )\n'
+              '            except Exception:  # noqa: BLE001\n'
+              '                pass\n'
+          )
+          if "adex.send_adex_ad(" not in t:
+              t = t.replace(anchor2, anchor2 + "\n" + hook2, 1)
+              u.write_text(t, encoding="utf-8")
+              print("user hooked")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add app/adflow.py app/handlers/user.py
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "feat: request an Adexium bot ad after each delivered episode"
+          git push
