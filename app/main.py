@@ -75,7 +75,6 @@ async def _on_startup(state: AppState, dp: Dispatcher) -> None:
         await state.bot.set_my_commands(
             [
                 BotCommand(command="start", description="القائمة الرئيسية"),
-                BotCommand(command="catalog", description="عرض المسلسلات"),
             ]
         )
     except TelegramAPIError as exc:

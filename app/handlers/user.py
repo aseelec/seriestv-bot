@@ -280,13 +280,6 @@ def build_user_router(state: AppState) -> Router:
             await state.db.upsert_user(user.id, user.username, user.first_name)
         await send_series_list(message, welcome=True)
 
-    @router.message(Command("catalog"))
-    async def cmd_catalog(message: Message) -> None:
-        user = message.from_user
-        if user is not None:
-            await state.db.upsert_user(user.id, user.username, user.first_name)
-        await send_series_list(message)
-
     @router.callback_query(F.data == "menu")
     async def cb_menu(callback: CallbackQuery) -> None:
         await _safe_answer(callback)
