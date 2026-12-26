@@ -55,17 +55,26 @@ class AppState:
         chat_id: int,
         text: str,
         reply_markup: InlineKeyboardMarkup | None = None,
+        photo: str | None = None,
     ) -> Message | None:
         """Send a list / buttons message, replacing this chat's previous one."""
         sent: Message | None = None
         for attempt in range(2):
             try:
-                sent = await self.bot.send_message(
-                    chat_id,
-                    text,
-                    reply_markup=reply_markup,
-                    link_preview_options=NO_PREVIEW,
-                )
+                if photo:
+                    sent = await self.bot.send_photo(
+                        chat_id,
+                        photo,
+                        caption=text,
+                        reply_markup=reply_markup,
+                    )
+                else:
+                    sent = await self.bot.send_message(
+                        chat_id,
+                        text,
+                        reply_markup=reply_markup,
+                        link_preview_options=NO_PREVIEW,
+                    )
                 break
             except TelegramRetryAfter as exc:
                 if attempt == 1:

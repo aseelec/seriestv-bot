@@ -199,10 +199,14 @@ def build_user_router(state: AppState) -> Router:
                 WELCOME_EMPTY if welcome else "ما في مسلسلات متاحة حالياً. جرّب بعدين.",
             )
             return
+        photo = None
+        if welcome:
+            photo = await state.db.get_setting("start_photo") or None
         await state.send_list_message(
             message.chat.id,
             WELCOME_TEXT if welcome else "اختر مسلسل 👇",
             reply_markup=_series_keyboard(series),
+            photo=photo,
         )
 
     async def send_ad_gate(
@@ -336,6 +340,12 @@ def build_user_router(state: AppState) -> Router:
 
         text, keyboard = await _series_screen(state, callback.from_user.id, series)
         await _safe_answer(callback)
+        poster = await state.db.get_setting(f"poster:{series_id}") or None
+        if poster:
+            await state.send_list_message(
+                callback.message.chat.id, text, reply_markup=keyboard, photo=poster
+            )
+            return
         await _show_list_screen(state, callback, text, keyboard)
 
     @router.callback_query(F.data.startswith("notify:"))
