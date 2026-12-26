@@ -1,0 +1,32 @@
+name: Probe Adexium three times and save
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Calls
+        run: |
+          BODY='{"wid":"c702ba13-0592-4e00-bc10-4488f41856a0","language":"ar","isPremium":false,"firstName":"Hammam","telegramId":7368691536}'
+          {
+            for i in 1 2 3; do
+              echo "== call $i"
+              curl -sS -m 20 -w "\nHTTP %{http_code}\n" -X POST https://bid.tgads.live/bot-request -H "Content-Type: application/json" -d "$BODY" | head -c 200
+              echo
+              sleep 2
+            done
+          } > probe3.txt 2>&1
+          cat probe3.txt
+      - name: Commit
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add probe3.txt
+          git commit -m "chore: probe3" || exit 0
+          git push
