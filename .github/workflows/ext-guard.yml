@@ -1,0 +1,57 @@
+name: Wrap external.notify before the SDK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Insert script
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("docs/index.html")
+          s = p.read_text(encoding="utf-8")
+          if "external.notify = function" in s:
+              print("already")
+              raise SystemExit(0)
+          marker = '<script src="https://sad.adsgram.ai/js/sad.min.js"></script>'
+          assert marker in s
+          block = (
+              '<script>\n'
+              '(function () {\n'
+              '  function isAds(d) {\n'
+              '    try { return (typeof d === "string" ? d : JSON.stringify(d)).indexOf("AdsgramError") !== -1; } catch (e) { return false; }\n'
+              '  }\n'
+              '  function patch() {\n'
+              '    try {\n'
+              '      var ex = window.external;\n'
+              '      if (ex && typeof ex.notify === "function" && !ex.__ag) {\n'
+              '        var o = ex.notify.bind(ex);\n'
+              '        ex.notify = function (d) { if (isAds(d)) return; return o(d); };\n'
+              '        ex.__ag = 1;\n'
+              '      }\n'
+              '    } catch (e) {}\n'
+              '  }\n'
+              '  patch();\n'
+              '  setInterval(patch, 300);\n'
+              '})();\n'
+              '</script>\n'
+          )
+          s = s.replace(marker, block + marker, 1)
+          p.write_text(s, encoding="utf-8")
+          print("inserted")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add docs/index.html
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "fix(pages): drop AdsgramError popups sent via window.external.notify"
+          git push
