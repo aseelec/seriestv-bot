@@ -137,7 +137,7 @@ async def main() -> None:
             for m in files:
                 print("GOT", ep, m.id, m.file.name, m.file.size)
             if action == "run" and files:
-                res = await client.forward_messages(bot, [m.id for m in files])
+                res = await client.forward_messages(bot, files, from_peer=entity)
                 ids = res.id if not isinstance(res, list) else [r.id for r in res]
                 print("FORWARDED", ep, len(files), "->", ids)
             elif action == "probe_q":
