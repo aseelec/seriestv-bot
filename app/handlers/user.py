@@ -15,6 +15,7 @@ from aiogram.types import (
     Message,
 )
 
+from .. import adflow
 from ..delivery import deliver_episode
 from ..state import AppState
 from ..utils import chunk
@@ -56,6 +57,8 @@ WELCOME_EMPTY = WELCOME_TEXT + "\n\n⏳ ما في مسلسلات متاحة حا
 
 SUPPORT_BUTTON_TEXT = "📞 تواصل مع الدعم"
 
+AD_BUTTON_TEXT = "▶️ شاهد إعلان وتصلك الحلقة تلقائيًا"
+
 
 def _series_keyboard(series: list[dict]) -> InlineKeyboardMarkup:
     buttons = [
@@ -88,6 +91,27 @@ def _quality_screen(episode: dict, qualities: list[dict]) -> tuple[str, InlineKe
         ]
     )
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarkup]:
+    """The screen that stands between a user and the episode while ads are on."""
+    title = html.escape(str(episode.get("series_title") or ""))
+    number = episode["episode_number"]
+    text = (
+        f"🎬 {title}\n\n"
+        f"📺 الحلقة {number}\n\n"
+        "👇 شاهد إعلان قصير وتصلك الحلقة تلقائيًا"
+    )
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=AD_BUTTON_TEXT, url=adflow.ad_link(token)
+                )
+            ]
+        ]
+    )
+    return text, keyboard
 
 
 async def _series_screen(
@@ -178,6 +202,17 @@ def build_user_router(state: AppState) -> Router:
             reply_markup=_series_keyboard(series),
         )
 
+    async def send_ad_gate(message: Message, user_id: int, episode: dict) -> None:
+        """Offer the rewarded ad instead of the episode."""
+        token = await adflow.create_token(state, user_id, int(episode["id"]))
+        text, keyboard = _ad_gate_screen(episode, token)
+        try:
+            await message.answer(
+                text, reply_markup=keyboard, link_preview_options=NO_PREVIEW
+            )
+        except TelegramAPIError as exc:
+            log.info("could not send ad gate to chat %s: %s", message.chat.id, exc)
+
     async def deliver_from_callback(callback: CallbackQuery, episode: dict) -> None:
         if callback.from_user is None or not isinstance(callback.message, Message):
             await _safe_answer(callback)
@@ -191,6 +226,13 @@ def build_user_router(state: AppState) -> Router:
         state.recent_deliveries[key] = now
         if len(state.recent_deliveries) > 5000:
             state.recent_deliveries.clear()
+
+        if state.settings.ad_gate:
+            # Ads are on: the episode waits behind a rewarded ad, and the Mini
+            # App's one-time token comes back to /ad/done or /ad/skip.
+            await _safe_answer(callback)
+            await send_ad_gate(callback.message, user_id, episode)
+            return
 
         await _safe_answer(callback)
         try:
@@ -283,7 +325,7 @@ def build_user_router(state: AppState) -> Router:
             return
 
         subscribed = await state.db.toggle_subscription(callback.from_user.id, series_id)
-        await _safe_answer(callback, 
+        await _safe_answer(callback,
             "🔔 تم تفعيل إشعارات الحلقات الجديدة"
             if subscribed
             else "🔕 تم إلغاء إشعارات هذا المسلسل"
