@@ -1,40 +1,40 @@
 Unable to find image 'postgres:18-alpine' locally
 18-alpine: Pulling from library/postgres
 d4ce4616af0f: Pulling fs layer
-1de743a9c557: Pulling fs layer
-bc1158b21424: Pulling fs layer
-da0a1c98e295: Pulling fs layer
 ad69d16e9605: Pulling fs layer
+da0a1c98e295: Pulling fs layer
+1de743a9c557: Pulling fs layer
 574c1d5ba9b8: Pulling fs layer
-825740e4b121: Pulling fs layer
 a7a378b9e450: Pulling fs layer
-d4ce4616af0f: Download complete
-ad69d16e9605: Download complete
+bc1158b21424: Pulling fs layer
+825740e4b121: Pulling fs layer
 574c1d5ba9b8: Download complete
 825740e4b121: Download complete
 a7a378b9e450: Download complete
-bc1158b21424: Download complete
-da0a1c98e295: Download complete
+d4ce4616af0f: Download complete
+ad69d16e9605: Download complete
 cf0f29fe9c17: Download complete
 0537327d5682: Download complete
-ad69d16e9605: Pull complete
-574c1d5ba9b8: Pull complete
-bc1158b21424: Pull complete
+da0a1c98e295: Download complete
+bc1158b21424: Download complete
 da0a1c98e295: Pull complete
+574c1d5ba9b8: Pull complete
+ad69d16e9605: Pull complete
+bc1158b21424: Pull complete
 1de743a9c557: Download complete
-d4ce4616af0f: Pull complete
 825740e4b121: Pull complete
 a7a378b9e450: Pull complete
+d4ce4616af0f: Pull complete
 1de743a9c557: Pull complete
 Digest: sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 Status: Downloaded newer image for postgres:18-alpine
-ad_tokens total=562
-ad_tokens used=442
-ad_tokens new=120
-ad_tokens distinct users=276
-ad_tokens used distinct users=234
-tokens since 00:00Z=562
-tokens used since 00:00Z=442
-deliveries today=507
-users total=14962
-last 5 tokens: 7368691536 new 2026-12-26T09:29:50+00:00 | 1726612943 used 2026-12-26T09:29:15+00:00 | 7190204681 used 2026-12-26T09:29:15+00:00 | 7190204681 used 2026-12-26T09:28:46+00:00 | 7765521226 used 2026-12-26T09:28:42+00:00
+ad_tokens total=1192
+ad_tokens used=954
+ad_tokens new=238
+ad_tokens distinct users=596
+ad_tokens used distinct users=497
+tokens since 00:00Z=1192
+tokens used since 00:00Z=954
+deliveries today=1013
+users total=15091
+last 5 tokens: 1752012634 used 2026-12-26T14:19:34+00:00 | 5040315253 used 2026-12-26T14:19:26+00:00 | 7610879629 used 2026-12-26T14:18:59+00:00 | 8229563628 used 2026-12-26T14:18:45+00:00 | 6306459224 used 2026-12-26T14:18:00+00:00
