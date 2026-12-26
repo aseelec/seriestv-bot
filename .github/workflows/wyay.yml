@@ -19,6 +19,10 @@ on:
         description: "last episode"
         required: false
         type: string
+      qualities:
+        description: "comma list: 4xx,720,1080"
+        required: false
+        type: string
 
 jobs:
   run:
@@ -39,4 +43,5 @@ jobs:
           SERIES: ${{ inputs.series }}
           FIRST_EP: ${{ inputs.first_ep }}
           LAST_EP: ${{ inputs.last_ep }}
+          QUALITIES: ${{ inputs.qualities }}
         run: python scripts/wyay_transfer.py
