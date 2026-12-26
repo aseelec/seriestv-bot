@@ -357,6 +357,25 @@ body { letter-spacing: normal; }
   } catch (e) {}
 })();
 window.alert = function () {};window.confirm = function () { return false; };try {var tw = window.Telegram && window.Telegram.WebApp;if (tw) {tw.showAlert = function () {};tw.showPopup = function () {};tw.showConfirm = function () {};}} catch (e) {}</script>
+<script>
+(function () {
+  function isAds(d) {
+    try { return (typeof d === "string" ? d : JSON.stringify(d)).indexOf("AdsgramError") !== -1; } catch (e) { return false; }
+  }
+  function patch() {
+    try {
+      var ex = window.external;
+      if (ex && typeof ex.notify === "function" && !ex.__ag) {
+        var o = ex.notify.bind(ex);
+        ex.notify = function (d) { if (isAds(d)) return; return o(d); };
+        ex.__ag = 1;
+      }
+    } catch (e) {}
+  }
+  patch();
+  setInterval(patch, 300);
+})();
+</script>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
 <section class="stv" lang="ar" dir="rtl" aria-labelledby="stvTitle">
   <img class="stv-logo" src="logo.png" alt="شعار SeriesTV" width="200" height="200" fetchpriority="high" decoding="async">
