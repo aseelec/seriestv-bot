@@ -14,6 +14,19 @@ ENDPOINTS = (
 )
 
 
+def _pick_ad(data) -> dict | None:
+    item = None
+    if isinstance(data, list):
+        item = data[0] if data else None
+    elif isinstance(data, dict):
+        item = data
+    if not isinstance(item, dict):
+        return None
+    if item.get("image") and item.get("clickUrl"):
+        return item
+    return None
+
+
 async def _fetch_ad(
     user_id: int, language: str, is_premium: bool, first_name: str
 ) -> dict | None:
@@ -24,7 +37,7 @@ async def _fetch_ad(
         "firstName": first_name or "",
         "telegramId": int(user_id),
     }
-    timeout = aiohttp.ClientTimeout(total=4)
+    timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             for url in ENDPOINTS:
@@ -35,13 +48,14 @@ async def _fetch_ad(
                         if resp.status != 200:
                             return None
                         data = await resp.json(content_type=None)
-                        if (
-                            isinstance(data, dict)
-                            and data.get("image")
-                            and data.get("clickUrl")
-                        ):
-                            return data
-                        return None
+                        ad = _pick_ad(data)
+                        log.info(
+                            "adex reply url=%s user=%s ad=%s",
+                            url,
+                            user_id,
+                            bool(ad),
+                        )
+                        return ad
                 except Exception as exc:  # noqa: BLE001
                     log.info("adex request failed url=%s err=%s", url, exc)
     except Exception as exc:  # noqa: BLE001
