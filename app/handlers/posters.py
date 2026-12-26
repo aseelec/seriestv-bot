@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+from aiogram import Router
+from aiogram.filters import Command
+from aiogram.types import Message
+
+from ..state import AppState
+from .admin import IsAdmin
+
+
+def _photo_id(message: Message) -> str | None:
+    if message.photo:
+        return message.photo[-1].file_id
+    reply = message.reply_to_message
+    if reply is not None and reply.photo:
+        return reply.photo[-1].file_id
+    return None
+
+
+def build_posters_router(state: AppState) -> Router:
+    router = Router(name="posters")
+    router.message.filter(IsAdmin(state.settings.admin_ids))
+
+    @router.message(Command("setstartpic"))
+    async def set_start_pic(message: Message) -> None:
+        file_id = _photo_id(message)
+        if not file_id:
+            await message.answer("أرسل /setstartpic رادًا على صورة (أو مع صورة).")
+            return
+        await state.db.set_setting("start_photo", file_id)
+        await message.answer("تم حفظ صورة /start ✅")
+
+    @router.message(Command("setposter"))
+    async def set_series_poster(message: Message) -> None:
+        parts = (message.text or "").split()
+        if len(parts) < 2 or not parts[1].isdigit():
+            await message.answer("الاستخدام: /setposter رقم_المسلسل رادًا على صورة")
+            return
+        series_id = int(parts[1])
+        series = await state.db.get_series(series_id)
+        if not series:
+            await message.answer("ما في مسلسل بهذا الرقم")
+            return
+        file_id = _photo_id(message)
+        if not file_id:
+            await message.answer("رُد على الصورة بنفس الأمر.")
+            return
+        await state.db.set_setting(f"poster:{series_id}", file_id)
+        await message.answer(f"تم حفظ بوستر «{series['title']}» ✅")
+
+    return router
