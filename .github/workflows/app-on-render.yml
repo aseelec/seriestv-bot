@@ -1,4 +1,4 @@
-name: Serve mini app page on Render
+name: Add Render-hosted mini app page
 
 on:
   workflow_dispatch:
@@ -11,78 +11,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Add app/miniapp.py and wire it in main.py
+      - name: Write app/miniapp.py and wire it
         run: |
+          echo 'ZnJvbSBfX2Z1dHVyZV9fIGltcG9ydCBhbm5vdGF0aW9ucwoKaW1wb3J0IGxvZ2dpbmcKCmltcG9ydCBhaW9odHRwCmZyb20gZmFzdGFwaSBpbXBvcnQgRmFzdEFQSQpmcm9tIGZhc3RhcGkucmVzcG9uc2VzIGltcG9ydCBIVE1MUmVzcG9uc2UKCmxvZyA9IGxvZ2dpbmcuZ2V0TG9nZ2VyKF9fbmFtZV9fKQoKUEFHRV9VUkwgPSAiaHR0cHM6Ly9zZXJpZXMtdHYtb2ouYXBwLnBhbGx5LnNpdGUvIgpQQUdFX09SSUdJTiA9ICJodHRwczovL3Nlcmllcy10di1vai5hcHAucGFsbHkuc2l0ZSIKCl9jYWNoZTogZGljdFtzdHIsIHN0cl0gPSB7fQoKCmFzeW5jIGRlZiBfZmV0Y2hfcGFnZSgpIC0+IHN0cjoKICAgIGlmICJodG1sIiBpbiBfY2FjaGU6CiAgICAgICAgcmV0dXJuIF9jYWNoZVsiaHRtbCJdCiAgICB0aW1lb3V0ID0gYWlvaHR0cC5DbGllbnRUaW1lb3V0KHRvdGFsPTE1KQogICAgYXN5bmMgd2l0aCBhaW9odHRwLkNsaWVudFNlc3Npb24odGltZW91dD10aW1lb3V0KSBhcyBzZXNzaW9uOgogICAgICAgIGFzeW5jIHdpdGggc2Vzc2lvbi5nZXQoUEFHRV9VUkwpIGFzIHJlc3BvbnNlOgogICAgICAgICAgICByZXNwb25zZS5yYWlzZV9mb3Jfc3RhdHVzKCkKICAgICAgICAgICAgaHRtbCA9IGF3YWl0IHJlc3BvbnNlLnRleHQoKQogICAgaHRtbCA9IGh0bWwucmVwbGFjZSgnc3JjPSIvX3BhbGx5LycsIGYnc3JjPSJ7UEFHRV9PUklHSU59L19wYWxseS8nKQogICAgaHRtbCA9IGh0bWwucmVwbGFjZSgnaHJlZj0iL19wYWxseS8nLCBmJ2hyZWY9IntQQUdFX09SSUdJTn0vX3BhbGx5LycpCiAgICBfY2FjaGVbImh0bWwiXSA9IGh0bWwKICAgIHJldHVybiBodG1sCgoKRkFMTEJBQ0sgPSAoCiAgICAiPCFkb2N0eXBlIGh0bWw+PG1ldGEgY2hhcnNldD0ndXRmLTgnPiIKICAgICI8Ym9keSBzdHlsZT0nYmFja2dyb3VuZDojMGEwOTEwO2NvbG9yOiNmN2YyZTY7dGV4dC1hbGlnbjpjZW50ZXI7IgogICAgImZvbnQtZmFtaWx5OnNhbnMtc2VyaWY7cGFkZGluZy10b3A6NHJlbSc+IgogICAgIjxoMT5TZXJpZXMgVFY8L2gxPjwvYm9keT4iCikKCgpkZWYgcmVnaXN0ZXJfcm91dGVzKGFwcDogRmFzdEFQSSkgLT4gTm9uZToKICAgIEBhcHAuZ2V0KCIvYXBwIikKICAgIGFzeW5jIGRlZiBtaW5pX2FwcCgpIC0+IEhUTUxSZXNwb25zZToKICAgICAgICB0cnk6CiAgICAgICAgICAgIGh0bWwgPSBhd2FpdCBfZmV0Y2hfcGFnZSgpCiAgICAgICAgZXhjZXB0IEV4Y2VwdGlvbiBhcyBleGM6ICAjIG5vcWE6IEJMRTAwMQogICAgICAgICAgICBsb2cud2FybmluZygiY291bGQgbm90IGxvYWQgdGhlIG1pbmkgYXBwIHBhZ2U6ICVzIiwgZXhjKQogICAgICAgICAgICByZXR1cm4gSFRNTFJlc3BvbnNlKEZBTExCQUNLKQogICAgICAgIHJldHVybiBIVE1MUmVzcG9uc2UoaHRtbCkK' | base64 -d > app/miniapp.py
           python3 - <<'PY'
           from pathlib import Path
-
-          Path("app/miniapp.py").write_text(
-              '''from __future__ import annotations
-
-import logging
-
-import aiohttp
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
-
-log = logging.getLogger(__name__)
-
-PAGE_URL = "https://series-tv-oj.app.pally.site/"
-PAGE_ORIGIN = "https://series-tv-oj.app.pally.site"
-
-_cache: dict[str, str] = {}
-
-
-async def _fetch_page() -> str:
-    if "html" in _cache:
-        return _cache["html"]
-    timeout = aiohttp.ClientTimeout(total=15)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.get(PAGE_URL) as response:
-            response.raise_for_status()
-            html = await response.text()
-    html = html.replace('src="/_pally/', f'src="{PAGE_ORIGIN}/_pally/')
-    html = html.replace('href="/_pally/', f'href="{PAGE_ORIGIN}/_pally/')
-    _cache["html"] = html
-    return html
-
-
-FALLBACK = (
-    "<!doctype html><meta charset='utf-8'>"
-    "<body style='background:#0a0910;color:#f7f2e6;text-align:center;"
-    "font-family:sans-serif;padding-top:4rem'>"
-    "<h1>Series TV</h1></body>"
-)
-
-
-def register_routes(app: FastAPI) -> None:
-    @app.get("/app")
-    async def mini_app() -> HTMLResponse:
-        try:
-            html = await _fetch_page()
-        except Exception as exc:  # noqa: BLE001
-            log.warning("could not load the mini app page: %s", exc)
-            return HTMLResponse(FALLBACK)
-        return HTMLResponse(html)
-''',
-              encoding="utf-8",
-          )
-
           p = Path("app/main.py")
           s = p.read_text(encoding="utf-8")
-          old_imp = "from . import adflow"
-          assert old_imp in s, "import line not found"
-          s = s.replace(old_imp, "from . import adflow, miniapp", 1)
-          old_reg = "    adflow.register_routes(app, state)"
-          assert old_reg in s, "register call not found"
-          s = s.replace(old_reg, old_reg + "\n    miniapp.register_routes(app)", 1)
-          p.write_text(s, encoding="utf-8")
-          print("done")
+          if "miniapp" not in s:
+              s = s.replace("from . import adflow", "from . import adflow, miniapp", 1)
+              s = s.replace(
+                  "    adflow.register_routes(app, state)",
+                  "    adflow.register_routes(app, state)\n    miniapp.register_routes(app)",
+                  1,
+              )
+              p.write_text(s, encoding="utf-8")
+          print("wired")
           PY
       - name: Commit and push
         run: |
           git config user.name "aseelec"
-          git config user.email "aseeleosportsclub@gmail.com"
+          git config user.email "aseelesportsclub@gmail.com"
           git add app/miniapp.py app/main.py
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
           git commit -m "feat: serve the mini app page at /app on Render"
