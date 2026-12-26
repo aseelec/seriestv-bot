@@ -19,8 +19,11 @@ MINI_APP_BASE = "https://t.me/Seriestv_Facebook_bot/App"
 TABLE_SQL = (
     "CREATE TABLE IF NOT EXISTS ad_tokens ("
     "token TEXT PRIMARY KEY, user_id BIGINT NOT NULL, episode_id BIGINT NOT NULL, "
-    "created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new')"
+    "created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', "
+    "screen_msg_id BIGINT, gate_msg_id BIGINT)"
 )
+
+FAREWELL_TEXT = "\U0001F37F \u0645\u0634\u0627\u0647\u062f\u0629 \u0645\u0645\u062a\u0639\u0629!\n\n\u0627\u0636\u063a\u0637 /start \u0625\u0630\u0627 \u0623\u0631\u062f\u062a \u0627\u0644\u0631\u062c\u0648\u0639 \u0644\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0631\u0626\u064a\u0633\u064a\u0629"
 
 HEADERS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
 
@@ -28,17 +31,34 @@ HEADERS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
 async def ensure_table(state: AppState) -> None:
     """Create the token table on whichever backend the bot runs on."""
     await state.db._run(TABLE_SQL)
+    for column in ("screen_msg_id", "gate_msg_id"):
+        try:
+            await state.db._run(f"ALTER TABLE ad_tokens ADD COLUMN {column} BIGINT")
+        except Exception:  # noqa: BLE001 - the column already exists
+            pass
 
 
-async def create_token(state: AppState, user_id: int, episode_id: int) -> str:
+async def create_token(
+    state: AppState,
+    user_id: int,
+    episode_id: int,
+    screen_msg_id: int | None = None,
+    gate_msg_id: int | None = None,
+) -> str:
     """One short-lived token per ad attempt: it authorises exactly one delivery."""
     token = secrets.token_urlsafe(12)
     await state.db._run(
-        "INSERT INTO ad_tokens (token, user_id, episode_id, created_at, status) "
-        "VALUES (?, ?, ?, ?, 'new')",
-        (token, user_id, episode_id, to_iso()),
+        "INSERT INTO ad_tokens (token, user_id, episode_id, created_at, status, "
+        "screen_msg_id, gate_msg_id) VALUES (?, ?, ?, ?, 'new', ?, ?)",
+        (token, user_id, episode_id, to_iso(), screen_msg_id, gate_msg_id),
     )
     return token
+
+
+async def set_gate_message(state: AppState, token: str, message_id: int) -> None:
+    await state.db._run(
+        "UPDATE ad_tokens SET gate_msg_id = ? WHERE token = ?", (message_id, token)
+    )
 
 
 def ad_link(token: str) -> str:
@@ -91,6 +111,21 @@ async def _deliver(state: AppState, token: str, *, reason: str) -> JSONResponse:
     )
     if not result.ok:
         return JSONResponse({"ok": False, "error": result.reason}, status_code=409, headers=HEADERS)
+
+    # The episode is in the chat: clear the quality screen and the ad screen,
+    # and send the same farewell the direct path sends.
+    user_id = int(row["user_id"])
+    for key in ("screen_msg_id", "gate_msg_id"):
+        mid = row.get(key) if isinstance(row, dict) else None
+        if mid:
+            try:
+                await state.bot.delete_message(chat_id=user_id, message_id=int(mid))
+            except Exception:  # noqa: BLE001 - a screen already gone is fine
+                pass
+    try:
+        await state.bot.send_message(chat_id=user_id, text=FAREWELL_TEXT)
+    except Exception:  # noqa: BLE001 - the episode itself already went
+        pass
     return JSONResponse({"ok": True}, headers=HEADERS)
 
 

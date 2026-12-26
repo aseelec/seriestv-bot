@@ -202,16 +202,25 @@ def build_user_router(state: AppState) -> Router:
             reply_markup=_series_keyboard(series),
         )
 
-    async def send_ad_gate(message: Message, user_id: int, episode: dict) -> None:
+    async def send_ad_gate(
+        message: Message, user_id: int, episode: dict, screen_msg_id: int | None = None
+    ) -> None:
         """Offer the rewarded ad instead of the episode."""
-        token = await adflow.create_token(state, user_id, int(episode["id"]))
+        token = await adflow.create_token(
+            state, user_id, int(episode["id"]), screen_msg_id=screen_msg_id
+        )
         text, keyboard = _ad_gate_screen(episode, token)
         try:
-            await message.answer(
+            sent = await message.answer(
                 text, reply_markup=keyboard, link_preview_options=NO_PREVIEW
             )
         except TelegramAPIError as exc:
             log.info("could not send ad gate to chat %s: %s", message.chat.id, exc)
+            return
+        try:
+            await adflow.set_gate_message(state, token, sent.message_id)
+        except Exception:  # noqa: BLE001 - cleanup is best effort
+            log.info("could not remember ad gate message for token")
 
     async def deliver_from_callback(callback: CallbackQuery, episode: dict) -> None:
         if callback.from_user is None or not isinstance(callback.message, Message):
@@ -231,7 +240,9 @@ def build_user_router(state: AppState) -> Router:
             # Ads are on: the episode waits behind a rewarded ad, and the Mini
             # App's one-time token comes back to /ad/done or /ad/skip.
             await _safe_answer(callback)
-            await send_ad_gate(callback.message, user_id, episode)
+            await send_ad_gate(
+                callback.message, user_id, episode, screen_msg_id=callback.message.message_id
+            )
             return
 
         await _safe_answer(callback)
