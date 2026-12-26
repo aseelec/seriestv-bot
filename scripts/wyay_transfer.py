@@ -31,7 +31,7 @@ def render_get_env(key: str) -> str:
 
 def button_texts(msg):
     out = []
-    if msg.reply_markup and getattr(msg.reply_markup, "rows", None):
+    if msg and msg.reply_markup and getattr(msg.reply_markup, "rows", None):
         for row in msg.reply_markup.rows:
             for b in row.buttons:
                 out.append(getattr(b, "text", ""))
@@ -73,51 +73,41 @@ async def find_episode_msg(client, entity, start_msg, ep: str):
     return msg if ep in button_texts(msg) else None
 
 
-async def wait_keyboard(client, entity, want: str, tries=6):
-    for _ in range(tries):
+async def open_episode(client, entity, series, ep: int):
+    """One /start per episode; returns the quality keyboard message."""
+    card = await fresh_card(client, entity, series)
+    if not card:
+        print("ep", ep, "no card", flush=True)
+        return None
+    emsg = await find_episode_msg(client, entity, card, str(ep))
+    if not emsg:
+        print("ep", ep, "not found", flush=True)
+        return None
+    await emsg.click(text=str(ep))
+    for _ in range(6):
         await asyncio.sleep(3)
         for m in await client.get_messages(entity, limit=4):
-            if pick_quality(button_texts(m), want):
+            if pick_quality(button_texts(m), "4xx") or pick_quality(button_texts(m), "720"):
                 return m
+    print("ep", ep, "no quality keyboard", flush=True)
     return None
 
 
-async def one(client, entity, bot, series, ep: int, want: str) -> bool:
-    card = await fresh_card(client, entity, series)
-    if not card:
-        print("ep", ep, want, "no card", flush=True)
-        return False
-    emsg = await find_episode_msg(client, entity, card, str(ep))
-    if not emsg:
-        print("ep", ep, want, "not found", flush=True)
-        return False
-    await emsg.click(text=str(ep))
-    qmsg = await wait_keyboard(client, entity, want)
-    if not qmsg:
-        print("ep", ep, want, "no quality button", flush=True)
-        return False
-    label = pick_quality(button_texts(qmsg), want)
+async def grab(client, entity, bot, qmsg, ep: int, label: str) -> bool:
     await qmsg.click(text=label)
     marker = qmsg.id
-    files = []
-    for _ in range(10):
+    for _ in range(12):
         await asyncio.sleep(4)
         for m in await client.get_messages(entity, limit=6):
             if m.id <= marker:
                 continue
             if getattr(m, "media", None) and getattr(m, "file", None):
-                mt = m.file.mime_type or ""
-                if mt.startswith("video") and m.id not in [f.id for f in files]:
-                    files.append(m)
-        if files:
-            break
-    if not files:
-        print("ep", ep, want, "no video", flush=True)
-        return False
-    m = files[0]
-    await client.forward_messages(bot, [m], from_peer=entity)
-    print("DONE ep", ep, label, "->", m.id, flush=True)
-    return True
+                if (m.file.mime_type or "").startswith("video"):
+                    await client.forward_messages(bot, [m], from_peer=entity)
+                    print("DONE ep", ep, label, "->", m.id, flush=True)
+                    return True
+    print("ep", ep, label, "no video", flush=True)
+    return False
 
 
 async def main() -> None:
@@ -125,7 +115,7 @@ async def main() -> None:
     first_ep = (os.environ.get("FIRST_EP") or "").strip()
     last_ep = (os.environ.get("LAST_EP") or first_ep).strip()
     quals = [q.strip() for q in (os.environ.get("QUALITIES") or "4xx,720,1080").split(",") if q.strip()]
-    spacing = int(os.environ.get("SPACING") or "10")
+    spacing = int(os.environ.get("SPACING") or "8")
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
     try:
@@ -136,21 +126,31 @@ async def main() -> None:
         done = 0
         failed = []
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
+            qmsg = None
             for want in quals:
                 ok = False
                 for attempt in range(4):
                     try:
-                        ok = await one(client, entity, bot, series, ep, want)
+                        if qmsg is None:
+                            qmsg = await open_episode(client, entity, series, ep)
+                        if qmsg is None:
+                            break
+                        friend = await client.get_messages(entity, ids=qmsg.id)
+                        label = pick_quality(button_texts(friend), want)
+                        if not label:
+                            qmsg = None
+                            continue
+                        ok = await grab(client, entity, bot, friend, ep, label)
+                        if ok:
+                            break
                     except FloodWaitError as e:
                         wait = int(getattr(e, "seconds", 60)) + 10
                         print("ep", ep, want, "flood wait", wait, flush=True)
                         await asyncio.sleep(wait)
-                        ok = False
+                        qmsg = None
                     except Exception as exc:  # noqa: BLE001
                         print("ep", ep, want, "error:", type(exc).__name__, str(exc)[:100], flush=True)
-                        ok = False
-                    if ok:
-                        break
+                        qmsg = None
                     await asyncio.sleep(5)
                 if ok:
                     done += 1
