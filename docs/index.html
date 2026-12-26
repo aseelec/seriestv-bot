@@ -376,6 +376,39 @@ window.alert = function () {};window.confirm = function () { return false; };try
   setInterval(patch, 300);
 })();
 </script>
+<script>
+(function () {
+  function isAds(d) {
+    try { return (typeof d === "string" ? d : JSON.stringify(d)).indexOf("AdsgramError") !== -1; } catch (e) { return false; }
+  }
+  var origPost = null;
+  var shim = {
+    __proxyShim: true,
+    postEvent: function (name, data) {
+      if (name === "web_app_open_popup" && isAds(data)) return;
+      if (origPost) return origPost(name, data);
+      return undefined;
+    }
+  };
+  function install() {
+    try {
+      var p = window.TelegramWebviewProxy;
+      if (p && p !== shim && typeof p.postEvent === "function") {
+        origPost = p.postEvent.bind(p);
+        Object.defineProperty(window, "TelegramWebviewProxy", {
+          configurable: true,
+          get: function () { return shim; },
+          set: function (v) { if (v && typeof v.postEvent === "function") origPost = v.postEvent.bind(v); }
+        });
+      }
+    } catch (e) {
+      try { if (window.TelegramWebviewProxy !== shim) window.TelegramWebviewProxy = shim; } catch (e2) {}
+    }
+  }
+  install();
+  setInterval(install, 250);
+})();
+</script>
 <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
 <section class="stv" lang="ar" dir="rtl" aria-labelledby="stvTitle">
   <img class="stv-logo" src="logo.png" alt="شعار SeriesTV" width="200" height="200" fetchpriority="high" decoding="async">
