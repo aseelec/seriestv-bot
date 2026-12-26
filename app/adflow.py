@@ -25,6 +25,12 @@ TABLE_SQL = (
 
 FAREWELL_TEXT = "\U0001F37F \u0645\u0634\u0627\u0647\u062f\u0629 \u0645\u0645\u062a\u0639\u0629!\n\n\u0627\u0636\u063a\u0637 /start \u0625\u0630\u0627 \u0623\u0631\u062f\u062a \u0627\u0644\u0631\u062c\u0648\u0639 \u0644\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0631\u0626\u064a\u0633\u064a\u0629"
 
+NOT_DONE_TEXT = (
+    "\u0645\u0627 \u0643\u0645\u0644\u062a \u0627\u0644\u0625\u0639\u0644\u0627\u0646 \U0001F90F\n\n"
+    "\u0644\u0627\u0632\u0645 \u062a\u0634\u0627\u0647\u062f \u0627\u0644\u0625\u0639\u0644\u0627\u0646 \u0644\u0644\u0646\u0647\u0627\u064a\u0629 \u0639\u0634\u0627\u0646 \u062a\u0648\u0635\u0644\u0643 \u0627\u0644\u062d\u0644\u0642\u0629"
+)
+RETRY_TEXT = "\u25B6\ufe0f \u0634\u0627\u0647\u062f \u0645\u0631\u0629 \u0623\u062e\u0631\u0649"
+
 HEADERS = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
 
 
@@ -87,6 +93,16 @@ def _is_expired(row: dict) -> bool:
     return utcnow() - created > timedelta(minutes=TOKEN_TTL_MINUTES)
 
 
+async def _clear_screens(state: AppState, row: dict, user_id: int) -> None:
+    for key in ("screen_msg_id", "gate_msg_id"):
+        mid = row.get(key) if isinstance(row, dict) else None
+        if mid:
+            try:
+                await state.bot.delete_message(chat_id=user_id, message_id=int(mid))
+            except Exception:  # noqa: BLE001 - a screen already gone is fine
+                pass
+
+
 async def _deliver(state: AppState, token: str, *, reason: str) -> JSONResponse:
     row = await _take(state, token)
     if row is None:
@@ -115,17 +131,43 @@ async def _deliver(state: AppState, token: str, *, reason: str) -> JSONResponse:
     # The episode is in the chat: clear the quality screen and the ad screen,
     # and send the same farewell the direct path sends.
     user_id = int(row["user_id"])
-    for key in ("screen_msg_id", "gate_msg_id"):
-        mid = row.get(key) if isinstance(row, dict) else None
-        if mid:
-            try:
-                await state.bot.delete_message(chat_id=user_id, message_id=int(mid))
-            except Exception:  # noqa: BLE001 - a screen already gone is fine
-                pass
+    await _clear_screens(state, row, user_id)
     try:
         await state.bot.send_message(chat_id=user_id, text=FAREWELL_TEXT)
     except Exception:  # noqa: BLE001 - the episode itself already went
         pass
+    return JSONResponse({"ok": True}, headers=HEADERS)
+
+
+async def _closed(state: AppState, token: str) -> JSONResponse:
+    """The user closed the ad before the end: no episode, but clear the screens
+    and offer the same token again."""
+    row = await state.db._fetchone(
+        "SELECT * FROM ad_tokens WHERE token = ? AND status = 'new'", (token,)
+    )
+    if row is None:
+        return JSONResponse({"ok": False, "error": "invalid_token"}, status_code=404, headers=HEADERS)
+    if _is_expired(row):
+        return JSONResponse({"ok": False, "error": "expired"}, status_code=410, headers=HEADERS)
+
+    user_id = int(row["user_id"])
+    await _clear_screens(state, row, user_id)
+
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=RETRY_TEXT, url=ad_link(token))]]
+    )
+    try:
+        sent = await state.bot.send_message(
+            chat_id=user_id, text=NOT_DONE_TEXT, reply_markup=keyboard
+        )
+        await state.db._run(
+            "UPDATE ad_tokens SET gate_msg_id = ?, screen_msg_id = NULL WHERE token = ?",
+            (int(sent.message_id), token),
+        )
+    except Exception:  # noqa: BLE001
+        log.exception("could not send not-done message user=%s", user_id)
     return JSONResponse({"ok": True}, headers=HEADERS)
 
 
@@ -134,6 +176,11 @@ def register_routes(app: FastAPI, state: AppState) -> None:
     async def ad_done(token: str = Query(...)) -> JSONResponse:
         """The Mini App reports a finished rewarded ad: send the episode."""
         return await _deliver(state, token, reason="completed")
+
+    @app.get("/ad/closed")
+    async def ad_closed(token: str = Query(...)) -> JSONResponse:
+        """The Mini App reports the user closed the ad early."""
+        return await _closed(state, token)
 
     @app.get("/ad/skip")
     async def ad_skip(token: str = Query(...)) -> JSONResponse:
