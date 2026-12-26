@@ -13,7 +13,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, BotCommandScopeChat, Update
 from fastapi import FastAPI, Request, Response
 
-from . import adflow
+from . import adflow, miniapp
 from .config import Settings
 from .db import Database
 from .gate import AllowAllGate
@@ -150,6 +150,7 @@ def create_app(state: AppState, dp: Dispatcher) -> FastAPI:
         return {"ok": True}
 
     adflow.register_routes(app, state)
+    miniapp.register_routes(app)
 
     @app.get("/reward")
     async def reward(userid: str = "") -> dict[str, bool]:
