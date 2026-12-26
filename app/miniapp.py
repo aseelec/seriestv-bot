@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 import aiohttp
 from fastapi import FastAPI
@@ -24,6 +25,9 @@ async def _fetch_page() -> str:
             html = await response.text()
     html = html.replace('src="/_pally/', f'src="{PAGE_ORIGIN}/_pally/')
     html = html.replace('href="/_pally/', f'href="{PAGE_ORIGIN}/_pally/')
+    html = re.sub(r"<a[^>]*support@pally\.com[^>]*>.*?</a>", "", html, flags=re.S)
+    html = html.replace("الإبلاغ عن هذه الصفحة (support@pally.com)", "")
+    html = html.replace("support@pally.com", "")
     _cache["html"] = html
     return html
 
