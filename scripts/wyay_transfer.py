@@ -15,7 +15,7 @@ BASE = "https://api.render.com/v1"
 WYAY = "WyayTvApp"
 OUR_BOT = "Seriestv_Facebook_bot"
 NEXT = "التالي"
-Q4 = re.compile(r"(\d{3,4})\s*p", re.I)
+QNUM = re.compile(r"(\d{3,4})\s*p", re.I)
 
 
 def render_get_env(key: str) -> str:
@@ -37,13 +37,16 @@ def button_texts(msg):
     return out
 
 
-def pick_4xx(texts):
+def pick_quality(texts, want: str):
     for t in texts:
-        m = Q4.search(t)
-        if m:
-            n = int(m.group(1))
-            if 400 <= n < 500:
-                return t
+        m = QNUM.search(t)
+        if not m:
+            continue
+        n = int(m.group(1))
+        if want == "4xx" and 400 <= n < 500:
+            return t
+        if want.isdigit() and n == int(want):
+            return t
     return None
 
 
@@ -69,74 +72,84 @@ async def find_episode_msg(client, entity, start_msg, ep: str):
     return msg if ep in button_texts(msg) else None
 
 
-async def wait_quality(client, entity, ep, tries=5):
+async def wait_keyboard(client, entity, want: str, tries=6):
     for _ in range(tries):
         await asyncio.sleep(3)
         for m in await client.get_messages(entity, limit=4):
-            if pick_4xx(button_texts(m)):
+            if pick_quality(button_texts(m), want):
                 return m
-    print("ep", ep, "no quality msg", flush=True)
     return None
+
+
+async def one(client, entity, bot, series, ep: int, want: str) -> bool:
+    card = await fresh_card(client, entity, series)
+    if not card:
+        print("ep", ep, want, "no card", flush=True)
+        return False
+    emsg = await find_episode_msg(client, entity, card, str(ep))
+    if not emsg:
+        print("ep", ep, want, "not found", flush=True)
+        return False
+    await emsg.click(text=str(ep))
+    qmsg = await wait_keyboard(client, entity, want)
+    if not qmsg:
+        print("ep", ep, want, "no quality button", flush=True)
+        return False
+    label = pick_quality(button_texts(qmsg), want)
+    await qmsg.click(text=label)
+    marker = qmsg.id
+    files = []
+    for _ in range(10):
+        await asyncio.sleep(4)
+        for m in await client.get_messages(entity, limit=6):
+            if m.id <= marker:
+                continue
+            if getattr(m, "media", None) and getattr(m, "file", None):
+                mt = m.file.mime_type or ""
+                if mt.startswith("video") and m.id not in [f.id for f in files]:
+                    files.append(m)
+        if files:
+            break
+    if not files:
+        print("ep", ep, want, "no video", flush=True)
+        return False
+    m = files[0]
+    await client.forward_messages(bot, [m], from_peer=entity)
+    print("DONE ep", ep, label, "->", m.id, flush=True)
+    return True
 
 
 async def main() -> None:
     series = (os.environ.get("SERIES") or "").strip()
     first_ep = (os.environ.get("FIRST_EP") or "").strip()
     last_ep = (os.environ.get("LAST_EP") or first_ep).strip()
+    quals = [q.strip() for q in (os.environ.get("QUALITIES") or "4xx,720,1080").split(",") if q.strip()]
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
     try:
         me = await client.get_me()
-        print("logged in as", me.username, me.id, flush=True)
+        print("logged in as", me.username, me.id, "qualities", quals, flush=True)
         entity = await client.get_entity(WYAY)
         bot = await client.get_entity(OUR_BOT)
         done = 0
         failed = []
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
-            try:
-                card = await fresh_card(client, entity, series)
-                if not card:
-                    print("ep", ep, "no card", flush=True)
-                    failed.append(ep)
-                    continue
-                emsg = await find_episode_msg(client, entity, card, str(ep))
-                if not emsg:
-                    print("ep", ep, "not found", flush=True)
-                    failed.append(ep)
-                    continue
-                await emsg.click(text=str(ep))
-                qmsg = await wait_quality(client, entity, ep)
-                if not qmsg:
-                    failed.append(ep)
-                    continue
-                qlabel = pick_4xx(button_texts(qmsg))
-                await qmsg.click(text=qlabel)
-                marker = qmsg.id
-                files = []
-                for _ in range(8):
-                    await asyncio.sleep(4)
-                    for m in await client.get_messages(entity, limit=5):
-                        if m.id <= marker:
-                            continue
-                        if getattr(m, "media", None) and getattr(m, "file", None):
-                            mt = m.file.mime_type or ""
-                            if mt.startswith("video") and m.id not in [f.id for f in files]:
-                                files.append(m)
-                    if files:
+            for want in quals:
+                ok = False
+                for attempt in range(2):
+                    try:
+                        ok = await one(client, entity, bot, series, ep, want)
+                    except Exception as exc:  # noqa: BLE001
+                        print("ep", ep, want, "error:", type(exc).__name__, str(exc)[:100], flush=True)
+                        ok = False
+                    if ok:
                         break
-                if not files:
-                    print("ep", ep, "no video", flush=True)
-                    failed.append(ep)
-                    continue
-                m = files[0]
-                res = await client.forward_messages(bot, [m], from_peer=entity)
-                print("DONE ep", ep, qlabel, "->", m.id, flush=True)
-                done += 1
+                    await asyncio.sleep(5)
+                if ok:
+                    done += 1
+                else:
+                    failed.append(f"{ep}:{want}")
                 await asyncio.sleep(4)
-            except Exception as exc:  # noqa: BLE001
-                print("ep", ep, "error:", type(exc).__name__, str(exc)[:120], flush=True)
-                failed.append(ep)
-                await asyncio.sleep(5)
         print("FINISHED done=", done, "failed=", failed, flush=True)
     finally:
         await client.disconnect()
