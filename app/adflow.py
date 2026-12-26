@@ -136,6 +136,14 @@ async def _deliver(state: AppState, token: str, *, reason: str) -> JSONResponse:
         await state.bot.send_message(chat_id=user_id, text=FAREWELL_TEXT)
     except Exception:  # noqa: BLE001 - the episode itself already went
         pass
+    try:
+        import asyncio
+
+        from . import adex
+
+        asyncio.create_task(adex.send_adex_ad_by_id(state, user_id))
+    except Exception:  # noqa: BLE001
+        pass
     return JSONResponse({"ok": True}, headers=HEADERS)
 
 

@@ -266,6 +266,23 @@ def build_user_router(state: AppState) -> Router:
         if result.ok:
             # نص رسالة ما بعد الحلقة الذي اختاره همام — حرفيًا في رسالة واحدة.
             await _safe_reply(callback.message, "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية")
+            try:
+                import asyncio
+
+                from .. import adex
+
+                asyncio.create_task(
+                    adex.send_adex_ad(
+                        state,
+                        user_id=callback.from_user.id,
+                        language=(callback.from_user.language_code or "ar"),
+                        is_premium=bool(getattr(callback.from_user, "is_premium", False)),
+                        first_name=(callback.from_user.first_name or ""),
+                    )
+                )
+            except Exception:  # noqa: BLE001
+                pass
+
             # المستخدم راح يرجع بـ/start: امسح رسالة قائمة الحلقات (الأزرار).
             await state.clear_list_message(user_id, callback.message.message_id)
         elif result.reason in ("expired", "missing"):
