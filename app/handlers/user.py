@@ -98,7 +98,7 @@ def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarku
     title = html.escape(str(episode.get("series_title") or ""))
     number = episode["episode_number"]
     quality = str(episode.get("quality") or "").strip()
-    quality_line = f"\n🎞 الجودة: {html.escape(quality)}" if quality else ""
+    quality_line = f"\n🎞 <b>الجودة: {html.escape(quality)}</b>" if quality else ""
     text = (
         f"🎬 <b>{title}</b>\n\n"
         f"📺 الحلقة <b>{number}</b>"
@@ -208,9 +208,10 @@ def build_user_router(state: AppState) -> Router:
     async def send_ad_gate(
         message: Message, user_id: int, episode: dict, screen_msg_id: int | None = None
     ) -> None:
-        """Offer the rewarded ad instead of the episode."""
+        """Offer the rewarded ad instead of the episode, and drop the quality screen
+        the user just tapped."""
         token = await adflow.create_token(
-            state, user_id, int(episode["id"]), screen_msg_id=screen_msg_id
+            state, user_id, int(episode["id"]), screen_msg_id=None
         )
         text, keyboard = _ad_gate_screen(episode, token)
         try:
@@ -224,6 +225,11 @@ def build_user_router(state: AppState) -> Router:
             await adflow.set_gate_message(state, token, sent.message_id)
         except Exception:  # noqa: BLE001 - cleanup is best effort
             log.info("could not remember ad gate message for token")
+        if screen_msg_id:
+            try:
+                await state.bot.delete_message(chat_id=message.chat.id, message_id=int(screen_msg_id))
+            except Exception:  # noqa: BLE001 - already gone is fine
+                pass
 
     async def deliver_from_callback(callback: CallbackQuery, episode: dict) -> None:
         if callback.from_user is None or not isinstance(callback.message, Message):
