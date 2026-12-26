@@ -13,6 +13,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, BotCommandScopeChat, Update
 from fastapi import FastAPI, Request, Response
 
+from . import adflow
 from .config import Settings
 from .db import Database
 from .gate import AllowAllGate
@@ -135,6 +136,7 @@ def create_app(state: AppState, dp: Dispatcher) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await state.db.connect()
+        await adflow.ensure_table(state)
         await _on_startup(state, dp)
         try:
             yield
@@ -146,6 +148,8 @@ def create_app(state: AppState, dp: Dispatcher) -> FastAPI:
     @app.get("/healthz")
     async def healthz() -> dict[str, bool]:
         return {"ok": True}
+
+    adflow.register_routes(app, state)
 
     @app.get("/reward")
     async def reward(userid: str = "") -> dict[str, bool]:
