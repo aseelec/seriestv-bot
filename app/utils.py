@@ -10,6 +10,8 @@ SERIES_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 QUALITY_RE = re.compile(r"[\s_\-:]*(?<!\d)(1080|720|480)\s*p?(?!\d)", re.IGNORECASE)
+# Any "<pixels>p" marker, as forwarded files carry ("576p HQ", "432p").
+QUALITY_PX_RE = re.compile(r"(?<!\d)(\d{3,4})\s*p(?![\w])", re.IGNORECASE)
 DEFAULT_QUALITY = "720"
 KNOWN_QUALITIES = ("1080", "720", "480")
 
@@ -50,12 +52,24 @@ def parse_series_marker(caption: str | None) -> tuple[int | None, int | None]:
     return series_id, episode_number
 
 
+def quality_from_pixels(pixels: int) -> str:
+    """Fold a real resolution (576p, 432p, 1080p ...) onto a known quality bucket."""
+    if pixels >= 1000:
+        return "1080"
+    if pixels >= 600:
+        return "720"
+    return "480"
+
+
 def parse_quality(caption: str | None) -> str:
-    """Read 1080/720/480 from a caption or tag message; default 720."""
+    """Read a quality from a caption, tag message or forwarded file; default 720."""
     if not caption:
         return DEFAULT_QUALITY
     normalized = _normalize_caption(caption)
     rest = SERIES_MARKER_RE.sub(" ", normalized)
+    pixels = QUALITY_PX_RE.search(rest)
+    if pixels:
+        return quality_from_pixels(int(pixels.group(1)))
     match = QUALITY_RE.search(rest)
     return match.group(1) if match else DEFAULT_QUALITY
 
@@ -79,6 +93,7 @@ def quality_sort_key(quality: str | None) -> tuple[int, str]:
 
 def clean_caption(caption: str | None) -> str:
     text = SERIES_MARKER_RE.sub("", _normalize_caption(caption or ""))
+    text = QUALITY_PX_RE.sub("", text)
     text = QUALITY_RE.sub("", text)
     text = " ".join(text.split())
     return text[:300]

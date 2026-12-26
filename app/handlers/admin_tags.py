@@ -23,8 +23,12 @@ log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-_ALEF = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا"})
+_ALEF = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ؤ": "و", "ئ": "ي"})
 _INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+# Tatweel and vowel marks: forwarded titles are written «بـخـمـس_ارواح».
+_STRETCH_RE = re.compile(r"[\u0640\u064b-\u0655\u0670]")
+# Everything that is not a letter, digit or space, underscores included.
+_PUNCT_RE = re.compile(r"[^\w\s]|_")
 _EPISODE_PATTERNS = (
     re.compile(r"(?:الحلقة|حلقه|حلقة|حلق|حـ|ح)\s*[:\-]?\s*(\d{1,4})"),
     re.compile(r"\b(?:episode|ep|e)\s*[:\-]?\s*(\d{1,4})\b", re.IGNORECASE),
@@ -33,7 +37,10 @@ _QUALITY_TOKENS = {"1080", "720", "480"}
 
 
 def _normalize(value: str | None) -> str:
-    text = _INVISIBLE_RE.sub("", value or "").translate(_ARABIC_DIGITS).translate(_ALEF).lower()
+    text = _INVISIBLE_RE.sub("", value or "")
+    text = _STRETCH_RE.sub("", text)
+    text = text.translate(_ARABIC_DIGITS).translate(_ALEF).lower()
+    text = _PUNCT_RE.sub(" ", text)
     return " ".join(text.split())
 
 
@@ -42,8 +49,12 @@ def _episode_from_caption(normalized: str) -> int | None:
         match = pattern.search(normalized)
         if match:
             return int(match.group(1))
-    for token in re.findall(r"\d{1,4}", normalized):
+    for match in re.finditer(r"\d{1,4}", normalized):
+        token = match.group()
         value = int(token)
+        if normalized[match.end() : match.end() + 1].lower() == "p":
+            # A resolution marker ("576p"), never an episode number.
+            continue
         if token in _QUALITY_TOKENS or 1900 <= value <= 2100:
             continue
         return value
@@ -233,8 +244,9 @@ def build_admin_tag_router(state: AppState) -> Router:
                 await message.answer(
                     "ما عرفت المسلسل من كابشن الفيديو.\n"
                     f"المسلسلات الموجودة حاليًا:\n{_series_lines(series_list)}\n"
-                    "أضف في وصف الفيديو وسمًا مثل <code>#s2e59</code> (أو <code>#s2e59 720</code>) "
-                    "ثم أعد توجيهه، أو أرسل الوسم في رسالة أول قبل الفيديو.",
+                    "لو الفيديو من «شاهد وياي» فالبوت يقرأ المسلسل والحلقة والجودة من كابشنه "
+                    "تلقائيًا — أضف المسلسل بـ /addseries ثم أعد توجيه الفيديو.\n"
+                    "أو أرسل وسمًا مثل <code>#s2e59 720</code> في رسالة قبل الفيديو.",
                     link_preview_options=NO_PREVIEW,
                 )
             return
