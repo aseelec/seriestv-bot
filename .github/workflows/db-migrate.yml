@@ -1,0 +1,71 @@
+name: Neon DB migrate (old -> ohio)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Copy data and compare counts
+        env:
+          OLD_URL: ${{ secrets.DATABASE_URL }}
+          NEW_URL: ${{ secrets.NEW_DATABASE_URL }}
+        run: |
+          cat > /tmp/run.sh <<'SH'
+          set -u
+          echo "== dump old =="
+          pg_dump --no-owner --no-privileges --clean --if-exists "$OLD_URL" > /tmp/dump.sql 2>/tmp/dump.err || { echo "DUMP FAILED"; tail -20 /tmp/dump.err; exit 1; }
+          echo "dump bytes: $(wc -c < /tmp/dump.sql)"
+          echo "== restore into new =="
+          psql "$NEW_URL" -v ON_ERROR_STOP=1 -q -f /tmp/dump.sql > /tmp/restore.log 2>&1 || { echo "RESTORE FAILED"; tail -30 /tmp/restore.log; exit 1; }
+          echo "restore ok"
+          echo "== counts =="
+          REP=/tmp/report.txt
+          : > "$REP"
+          TABLES=$(psql "$OLD_URL" -Atc "select tablename from pg_tables where schemaname='public' order by 1")
+          for t in $TABLES; do
+            a=$(psql "$OLD_URL" -Atc "select count(*) from public.\"$t\"")
+            b=$(psql "$NEW_URL" -Atc "select count(*) from public.\"$t\"")
+            if [ "$a" = "$b" ]; then s=OK; else s=DIFF; fi
+            echo "$t old=$a new=$b $s" >> "$REP"
+          done
+          cat "$REP"
+          SH
+          docker run --rm -e OLD_URL="$OLD_URL" -e NEW_URL="$NEW_URL" -v /tmp:/tmp postgres:18-alpine sh /tmp/run.sh || true
+          cp /tmp/report.txt report.txt 2>/dev/null || echo "no report" > report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migration-report
+          path: report.txt
+      - name: Post report to repo
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, urllib.request, urllib.error
+          content = open("report.txt").read()
+          url = "https://api.github.com/repos/aseelec/seriestv-bot/contents/migration-report.txt"
+          hdr = {"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"}
+          sha = None
+          try:
+              r = urllib.request.Request(url, headers=hdr)
+              with urllib.request.urlopen(r, timeout=30) as resp:
+                  sha = json.load(resp).get("sha")
+          except urllib.error.HTTPError:
+              pass
+          body = {"message": "migration report", "content": base64.b64encode(content.encode()).decode(), "branch": "main"}
+          if sha:
+              body["sha"] = sha
+          req = urllib.request.Request(url, data=json.dumps(body).encode(), method="PUT",
+                                       headers={**hdr, "Content-Type": "application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  print("posted", resp.status)
+          except urllib.error.HTTPError as e:
+              print("post failed", e.code, e.read()[:200])
+          PY
