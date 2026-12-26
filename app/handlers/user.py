@@ -288,14 +288,14 @@ def build_user_router(state: AppState) -> Router:
             await _show_list_screen(
                 state,
                 callback,
-                "ما في مسلسلات متاحة حالياً. جرّب بعدين.",
+                WELCOME_EMPTY,
                 None,
             )
             return
         await _show_list_screen(
             state,
             callback,
-            "اختر مسلسل 👇",
+            WELCOME_TEXT,
             _series_keyboard(series),
         )
 
