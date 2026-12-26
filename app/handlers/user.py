@@ -97,10 +97,13 @@ def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarku
     """The screen that stands between a user and the episode while ads are on."""
     title = html.escape(str(episode.get("series_title") or ""))
     number = episode["episode_number"]
+    quality = str(episode.get("quality") or "").strip()
+    quality_line = f"\n🎞 الجودة: {html.escape(quality)}" if quality else ""
     text = (
-        f"🎬 {title}\n\n"
-        f"📺 الحلقة {number}\n\n"
-        "👇 شاهد إعلان قصير وتصلك الحلقة تلقائيًا"
+        f"🎬 <b>{title}</b>\n\n"
+        f"📺 الحلقة <b>{number}</b>"
+        f"{quality_line}\n\n"
+        "<blockquote>📢 شاهد إعلان قصير في الأسفل وستصلك الحلقة على الفور</blockquote>"
     )
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
