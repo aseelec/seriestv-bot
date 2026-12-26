@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Series TV</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="https://series-tv-oj.app.pally.site/_pally/brand/apple-touch-icon.png">
+  <meta name="description" content="سلسلة Series TV — شاهد الإعلان أولًا وستصلك الحلقة.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Series TV">
+  <meta property="og:description" content="سلسلة Series TV — شاهد الإعلان أولًا وستصلك الحلقة.">
+  <meta property="og:image" content="https://series-tv-oj.app.pally.site/_pally/og?v=y3sggs">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Series TV">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Series TV">
+  <meta name="twitter:description" content="سلسلة Series TV — شاهد الإعلان أولًا وستصلك الحلقة.">
+  <meta name="twitter:image" content="https://series-tv-oj.app.pally.site/_pally/og?v=y3sggs">
+  <style>:root {
+  color-scheme: dark;
+  --color-bg: #0a0910; --color-surface: #15121c;
+  --color-text: #f7f2e6; --color-muted: rgba(247, 242, 230, 0.64);
+  --color-accent: #e7b54a; --color-accent-alt: #f6da9a;
+  --color-accent-text: var(--color-accent);
+  --color-accent-text-hover: var(--color-accent-alt);
+  --color-on-accent: #1b1305;
+  --color-border: rgba(231, 181, 74, 0.24); --color-danger: #ff8e7e;
+  --font-body: "Alexandria", "Segoe UI", "Noto Sans Arabic", system-ui, sans-serif; --font-display: "Alexandria", "Segoe UI", "Noto Sans Arabic", system-ui, sans-serif; --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-sm: 0.75rem; --radius-md: 1rem;
+  --radius-lg: 2rem; --radius-pill: 999px;
+  --space-xs: 0.25rem; --space-sm: 0.5rem; --space-md: 1rem;
+  --space-lg: 1.5rem; --space-xl: 2.25rem;
+  --card-shadow: 0 1.5rem 3rem -1.5rem rgba(0, 0, 0, 0.75); --card-border-width: 1px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-bg: #0a0910; --color-surface: #15121c;
+    --color-text: #f7f2e6; --color-muted: rgba(247, 242, 230, 0.64);
+    --color-accent: #e7b54a; --color-accent-alt: #f6da9a;
+    --color-on-accent: #1b1305;
+    --color-border: rgba(231, 181, 74, 0.24); --color-danger: #ff8e7e;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { min-width: 20rem; background: var(--color-bg); overflow-x: clip; }
+html::before { content: ""; position: fixed; inset: 0; z-index: -1; background: radial-gradient(34rem 28rem at 50% 24%, rgba(226, 170, 58, 0.20), rgba(226, 170, 58, 0.06) 45%, transparent 70%), radial-gradient(40rem 26rem at 50% 84%, rgba(190, 128, 30, 0.14), transparent 72%), linear-gradient(180deg, #0b0a11 0%, #08070c 48%, #0a0810 100%); }
+body {
+  min-height: 100vh; margin: 0; color: var(--color-text);
+  background: radial-gradient(34rem 28rem at 50% 24%, rgba(226, 170, 58, 0.20), rgba(226, 170, 58, 0.06) 45%, transparent 70%), radial-gradient(40rem 26rem at 50% 84%, rgba(190, 128, 30, 0.14), transparent 72%), linear-gradient(180deg, #0b0a11 0%, #08070c 48%, #0a0810 100%); background-color: var(--color-bg); background-attachment: scroll;
+  font-family: var(--font-body); font-size: 1rem; line-height: 1.55; text-rendering: optimizeLegibility;
+  
+  overflow-x: clip;
+}
+button, input, textarea, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+a { color: var(--color-accent-text); text-underline-offset: 0.18em; }
+a:hover { color: var(--color-accent-text-hover); }
+a:not(.pally-button):active { color: var(--color-text); }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid var(--color-accent); outline-offset: 3px;
+}
+img, svg { display: block; max-width: 100%; }
+h1, h2, h3, p { margin-block-start: 0; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.05; letter-spacing: -0.025em; }
+h1 { font-size: clamp(2.25rem, 12vw, 5.75rem); }
+h2 { font-size: clamp(1.4rem, 7vw, 2.2rem); }
+.pally-shell { width: min(100% - 2rem, 68rem); margin-inline: auto; }
+.pally-main { padding-block: var(--space-xl); }
+.pally-card {
+  border: var(--card-border-width) solid var(--color-border); border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  box-shadow: var(--card-shadow);
+}
+.pally-button {
+  display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--radius-pill); padding: var(--space-sm) var(--space-lg);
+  color: var(--color-on-accent); background: var(--color-accent); font-family: var(--font-display);
+  font-weight: 800; text-decoration: none; cursor: pointer; white-space: nowrap;
+  
+}
+.pally-button:hover { color: var(--color-on-accent); filter: brightness(1.06); }
+.pally-button:disabled, .pally-button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.pally-footer {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm) var(--space-lg);
+  border-top: 1px solid var(--color-border); padding-block: var(--space-lg);
+  color: var(--color-muted); font-size: 0.88rem;
+}
+.pally-footer p { margin: 0; }
+.pally-footer a { display: inline-flex; align-items: center; gap: 0.45rem; color: inherit; }
+.pally-footer a:hover { color: var(--color-accent-text-hover); }
+.pally-credit { margin-inline-start: auto; font-size: 0.8rem; }
+.pally-credit a { gap: 0.35rem; text-decoration: none; }
+.pally-credit .pally-emblem { width: 1rem; height: 1rem; }
+.pally-emblem { display: inline-block; width: 1.25rem; height: 1.25rem; background: currentColor; -webkit-mask: url("/_pally/brand/emblem.svg") center / contain no-repeat; mask: url("/_pally/brand/emblem.svg") center / contain no-repeat; }
+@media (min-width: 40rem) {
+  .pally-shell { width: min(100% - 3rem, 68rem); }
+  .pally-main { padding-block: 4rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pally-button { transition: transform 140ms ease, filter 140ms ease; }
+  .pally-button:hover { transform: translateY(-1px); }
+  .pally-button:active { transform: translateY(1px); }
+}
+.pally-button:active { filter: brightness(0.96); }
+
+html { direction: rtl; caret-color: var(--color-accent); scrollbar-color: color-mix(in srgb, var(--color-accent) 45%, transparent) var(--color-bg); }
+body { letter-spacing: normal; }
+::selection { background: var(--color-accent); color: var(--color-on-accent); }
+.pally-footer { display: none; }
+.pally-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-block: max(clamp(1.5rem, 6vh, 3rem), env(safe-area-inset-top)) max(clamp(1.5rem, 6vh, 3rem), env(safe-area-inset-bottom));
+}
+.stv {
+  --stv-soft: color-mix(in srgb, var(--color-accent) 76%, var(--color-text));
+  --stv-glow: color-mix(in srgb, var(--color-accent) 44%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 23rem;
+  margin-block: auto;
+  text-align: center;
+}
+.stv-logo {
+  width: clamp(7.5rem, 38vw, 8.5rem);
+  height: auto;
+  margin-block-end: clamp(1.1rem, 3.2vh, 1.6rem);
+  filter: drop-shadow(0 0.85rem 1.4rem color-mix(in srgb, var(--color-accent) 24%, transparent)) drop-shadow(0 0.2rem 0.45rem color-mix(in srgb, var(--color-on-accent) 85%, transparent));
+}
+.stv-title {
+  margin-block: 0 0.65rem;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.05rem, 4.4vw, 1.2rem);
+  line-height: 1.65;
+  letter-spacing: normal;
+  color: var(--color-text);
+  text-wrap: balance;
+}
+.stv-sign {
+  margin-block: 0 clamp(1.4rem, 4vh, 1.9rem);
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(0.85rem, 3.2vw, 0.95rem);
+  line-height: 1.6;
+  letter-spacing: normal;
+  color: var(--stv-soft);
+}
+.stv-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.125rem;
+}
+.stv-cta {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  width: 100%;
+  max-width: 17rem;
+  min-height: 3.125rem;
+  padding: 0.62rem 1.4rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(0.95rem, 3.8vw, 1.05rem);
+  line-height: 1.35;
+  letter-spacing: normal;
+  color: var(--color-on-accent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent-alt) 86%, var(--color-text)) 0%, var(--color-accent) 46%, color-mix(in srgb, var(--color-accent) 76%, var(--color-on-accent)) 100%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-text) 70%, transparent), inset 0 -0.1875rem 0 color-mix(in srgb, var(--color-on-accent) 40%, transparent), 0 0.75rem 1.5rem -0.6rem var(--stv-glow);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.stv-cta[hidden] { display: none; }
+.stv-cta:disabled { cursor: progress; }
+.stv-cta::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(120% 88% at 50% -12%, color-mix(in srgb, var(--color-text) 55%, transparent), transparent 58%);
+  opacity: 0.55;
+}
+.stv-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background-image: linear-gradient(102deg, transparent 39%, color-mix(in srgb, var(--color-text) 70%, transparent) 50%, transparent 61%);
+  background-repeat: no-repeat;
+  background-size: 260% 100%;
+  background-position: 0% 0;
+}
+.stv-cta-label { display: block; }
+.stv-cta-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  letter-spacing: normal;
+  color: color-mix(in srgb, var(--color-on-accent) 84%, transparent);
+}
+.stv-cta-busy[hidden] { display: none; }
+.stv-spinner {
+  flex: none;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 2px solid color-mix(in srgb, var(--color-on-accent) 24%, transparent);
+  border-top-color: color-mix(in srgb, var(--color-on-accent) 86%, transparent);
+  border-radius: 50%;
+  animation: stvSpin 850ms linear infinite;
+}
+@keyframes stvSpin {
+  to { transform: rotate(360deg); }
+}
+@media (hover: hover) {
+  .stv-cta:not(:disabled):hover { filter: brightness(1.05); transform: translateY(-1px); }
+}
+.stv-cta:not(:disabled):active { transform: translateY(1px) scale(0.99); filter: brightness(0.94); }
+.stv-cta:focus-visible { outline: 3px solid var(--color-accent-alt); outline-offset: 4px; }
+.stv-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  max-width: 19rem;
+  padding: 1.05rem 1.15rem 1.15rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 34%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-accent) 10%, color-mix(in srgb, var(--color-surface) 92%, transparent));
+  box-shadow: 0 1.25rem 2.5rem -1.25rem color-mix(in srgb, var(--color-accent) 34%, transparent);
+}
+.stv-result[hidden] { display: none; }
+.stv-result-mark { display: flex; color: var(--color-accent); }
+.stv-result-mark svg { width: 2.1rem; height: 2.1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.stv-result[data-kind="done"] .stv-result-sent,
+.stv-result[data-kind="sent"] .stv-result-done { display: none; }
+.stv-result-text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1rem, 4.4vw, 1.14rem);
+  line-height: 1.6;
+  letter-spacing: normal;
+  color: color-mix(in srgb, var(--color-accent-alt) 70%, var(--color-text));
+  text-wrap: balance;
+}
+.stv-note-slot {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.8rem;
+  margin-block-start: 0.9rem;
+}
+.stv-note {
+  margin: 0;
+  max-width: 19rem;
+  padding: 0.65rem 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 11%, transparent);
+  color: color-mix(in srgb, var(--color-accent) 60%, var(--color-text));
+  font-size: 0.86rem;
+  line-height: 1.7;
+  letter-spacing: normal;
+  text-wrap: pretty;
+}
+.stv-note:empty { display: none; }
+@keyframes stvRise {
+  from { opacity: 0; transform: translateY(0.9rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes stvSheen {
+  0% { background-position: 0% 0; opacity: 0; }
+  16% { opacity: 0.85; }
+  72% { opacity: 0.85; }
+  100% { background-position: 100% 0; opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stv-logo { animation: stvRise 820ms cubic-bezier(0.16, 1, 0.3, 1) 60ms backwards; }
+  .stv-title { animation: stvRise 820ms cubic-bezier(0.16, 1, 0.3, 1) 150ms backwards; }
+  .stv-sign { animation: stvRise 820ms cubic-bezier(0.16, 1, 0.3, 1) 230ms backwards; }
+  .stv-cta {
+    animation: stvRise 820ms cubic-bezier(0.16, 1, 0.3, 1) 310ms backwards;
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), filter 160ms ease;
+  }
+  .stv-cta::after { animation: stvSheen 1500ms cubic-bezier(0.16, 1, 0.3, 1) 950ms backwards; }
+  .stv-note.is-in { animation: stvRise 440ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .stv-result { animation: stvRise 520ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stv-spinner { animation: none; }
+}
+@media (min-width: 48rem) {
+  .stv { max-width: 25rem; }
+  .stv-title { font-size: 1.25rem; }
+  .stv-sign { font-size: 0.98rem; }
+  .stv-stage { min-height: 3.5rem; }
+  .stv-cta { max-width: 18rem; min-height: 3.5rem; font-size: 1.08rem; }
+}
+</style>
+</head>
+<body>
+  <main class="pally-shell pally-main"><link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;700;800&display=swap">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+<section class="stv" lang="ar" dir="rtl" aria-labelledby="stvTitle">
+  <img class="stv-logo" src="https://series-tv-oj.app.pally.site/_pally/images/9bc08d2556d6236bc1de1685e4bd78cd.png" alt="شعار SeriesTV" width="200" height="200" fetchpriority="high" decoding="async">
+  <h1 class="stv-title" id="stvTitle">بمجرد أن تشاهد الإعلان في الأسفل ستصلك الحلقة</h1>
+  <p class="stv-sign">مشاهدة ممتعة</p>
+  <div class="stv-stage">
+    <button class="stv-cta" id="stvCta" type="button">
+      <span class="stv-cta-label" id="stvCtaLabel">شاهد الإعلان</span>
+      <span class="stv-cta-busy" id="stvCtaBusy" hidden><span class="stv-spinner" aria-hidden="true"></span>جارٍ تحميل الإعلان...</span>
+    </button>
+    <div class="stv-result" id="stvResult" data-kind="done" role="status" aria-live="polite" hidden>
+      <span class="stv-result-mark" aria-hidden="true">
+        <svg class="stv-result-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+        <svg class="stv-result-sent" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+      </span>
+      <p class="stv-result-text" id="stvResultText"></p>
+    </div>
+  </div>
+  <div class="stv-note-slot"><p class="stv-note" id="stvNote" role="status" aria-live="polite"></p></div>
+</section>
+<script>
+(function () {
+  var API = "https://seriestv-bot.onrender.com";
+  var button = document.getElementById("stvCta");
+  var buttonLabel = document.getElementById("stvCtaLabel");
+  var buttonBusy = document.getElementById("stvCtaBusy");
+  var result = document.getElementById("stvResult");
+  var resultText = document.getElementById("stvResultText");
+  var note = document.getElementById("stvNote");
+  if (!button || !buttonLabel || !buttonBusy || !result || !resultText || !note) return;
+
+  var token = readToken();
+  var controller = createController();
+  var run = null;
+  var busy = false;
+  var finished = false;
+
+  try {
+    if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === "function") {
+      window.Telegram.WebApp.ready();
+    }
+  } catch (error) {}
+
+  button.addEventListener("click", start);
+
+  function readToken() {
+    var value = "";
+    try {
+      value = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.start_param;
+    } catch (error) {}
+    if (typeof value === "string" && value.trim()) return value.trim();
+    return readLaunchParam("tgWebAppStartParam").trim();
+  }
+
+  function readLaunchParam(name) {
+    var sources = [window.location.search];
+    if (window.location.hash.length > 1) sources.push(window.location.hash.slice(1));
+    for (var index = 0; index < sources.length; index += 1) {
+      var found = "";
+      try {
+        found = new URLSearchParams(sources[index]).get(name) || "";
+      } catch (error) {}
+      if (found) return found;
+    }
+    return "";
+  }
+
+  function createController() {
+    if (!window.Adsgram || typeof window.Adsgram.init !== "function") return null;
+    var created = null;
+    try {
+      created = window.Adsgram.init({ blockId: "68035" });
+    } catch (error) {
+      return null;
+    }
+    if (created) bindEvents(created);
+    return created;
+  }
+
+  function listen(target, name, handler) {
+    try {
+      if (typeof target.addEventListener === "function") {
+        target.addEventListener(name, handler);
+        return;
+      }
+      if (typeof target.on === "function") target.on(name, handler);
+    } catch (error) {}
+  }
+
+  function bindEvents(target) {
+    listen(target, "onReward", function () {
+      if (!run || run.done) return;
+      settle(run, "done");
+    });
+    listen(target, "onSkip", function () {
+      if (!run || run.done) return;
+      run.skipSeen = true;
+      settle(run, "skip");
+    });
+    listen(target, "onBannerNotFound", function () {
+      if (!run || run.done) return;
+      settle(run, "fail");
+    });
+    listen(target, "onError", function () {
+      if (!run || run.done) return;
+      settle(run, "fail");
+    });
+    listen(target, "onStart", markStarted);
+    listen(target, "onComplete", markStarted);
+    listen(target, "onNonStopShow", markStarted);
+    listen(target, "onTooLongSession", markStarted);
+  }
+
+  function markStarted() {
+    if (run && !run.done) run.started = true;
+  }
+
+  function describe(reason) {
+    if (!reason) return "";
+    if (typeof reason === "string") return reason.toLowerCase();
+    var parts = [];
+    try {
+      if (typeof reason.description === "string") parts.push(reason.description);
+      if (typeof reason.message === "string") parts.push(reason.message);
+      if (typeof reason.reason === "string") parts.push(reason.reason);
+      if (typeof reason.error === "string") parts.push(reason.error);
+      if (typeof reason.code === "string") parts.push(reason.code);
+    } catch (error) {}
+    return parts.join(" ").toLowerCase();
+  }
+
+  function classify(state, reason) {
+    if (state.skipSeen) return "skip";
+    var text = describe(reason);
+    if (/skip|clos|cancel|abort|interrupt|early|not finish/.test(text)) return "skip";
+    if (/no ad|nofill|no fill|empty|not found|unavailable|no banner|banner not/.test(text)) return "fail";
+    if (state.started) return "skip";
+    return "fail";
+  }
+
+  function start() {
+    if (busy || finished || button.disabled) return;
+    clearNote();
+    if (!controller) controller = createController();
+    var state = { done: false, started: false, skipSeen: false, timer: 0 };
+    run = state;
+    if (!controller) {
+      settle(state, "fail");
+      return;
+    }
+    busy = true;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    buttonBusy.hidden = false;
+    state.timer = window.setTimeout(function () {
+      settle(state, "fail");
+    }, 90000);
+    var pending;
+    try {
+      pending = controller.show();
+    } catch (error) {
+      settle(state, "fail");
+      return;
+    }
+    if (!pending || typeof pending.then !== "function") {
+      settle(state, "fail");
+      return;
+    }
+    pending.then(
+      function () {
+        settle(state, "done");
+      },
+      function (reason) {
+        settle(state, classify(state, reason));
+      }
+    );
+  }
+
+  function settle(state, kind) {
+    if (!state || state.done) return;
+    state.done = true;
+    if (state.timer) window.clearTimeout(state.timer);
+    if (state !== run) return;
+    if (kind === "skip") {
+      callServer("/ad/closed");
+      showSkip();
+      return;
+    }
+    if (kind === "done") {
+      finish("/ad/done", "done");
+      return;
+    }
+    finish("/ad/skip", "sent");
+  }
+
+  function finish(path, kind) {
+    busy = false;
+    if (!token && kind === "sent") {
+      run = null;
+      button.disabled = false;
+      button.setAttribute("aria-busy", "false");
+      buttonBusy.hidden = true;
+      setNote("غير متوفر إعلان الآن، جرّب مرة أخرى");
+      return;
+    }
+    finished = true;
+    button.disabled = true;
+    callServer(path).then(function () {
+      showResult(kind);
+    });
+  }
+
+  function callServer(path) {
+    if (!token) return Promise.resolve();
+    var sent;
+    try {
+      sent = fetch(API + path + "?token=" + encodeURIComponent(token), { mode: "cors" });
+    } catch (error) {
+      return Promise.resolve();
+    }
+    var settled = sent.then(
+      function () {},
+      function () {}
+    );
+    var timeout = new Promise(function (resolve) {
+      window.setTimeout(resolve, 4000);
+    });
+    return Promise.race([settled, timeout]);
+  }
+
+  function showResult(kind) {
+    run = null;
+    busy = false;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "false");
+    buttonBusy.hidden = true;
+    button.hidden = true;
+    clearNote();
+    result.setAttribute("data-kind", kind);
+    result.hidden = false;
+    resultText.textContent = kind === "done"
+      ? (token ? "تم! الحلقة وصلتك في البوت 🍿" : "تم! شكرًا لمشاهدتك")
+      : "غير متوفر إعلان، تم ارسال الحلقة";
+  }
+
+  function showSkip() {
+    run = null;
+    busy = false;
+    button.disabled = false;
+    button.setAttribute("aria-busy", "false");
+    buttonBusy.hidden = true;
+    buttonLabel.textContent = "شاهد مرة أخرى";
+    setNote("ما كملت الإعلان 🤏 لازم تشاهد الإعلان للنهاية — اضغط شاهد الإعلان مرة تانية");
+  }
+
+  function setNote(message) {
+    note.textContent = message;
+    note.classList.remove("is-in");
+    void note.offsetWidth;
+    note.classList.add("is-in");
+  }
+
+  function clearNote() {
+    note.textContent = "";
+    note.classList.remove("is-in");
+  }
+})();
+</script></main>
+  <footer class="pally-shell pally-footer"><p></p><p class="pally-credit"><a href="https://pally.com/r/jy7sMxgb5cktgBd0Zf42gIGu7aRFVq-v" rel="noreferrer"><span class="pally-emblem" aria-hidden="true"></span>من صنع Pally</a></p></footer>
+</body>
+</html>
