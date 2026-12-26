@@ -1,0 +1,42 @@
+name: Wyay transfer
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "probe or run"
+        required: true
+        type: string
+      series:
+        description: "start payload, e.g. hob-aswad"
+        required: false
+        type: string
+      first_ep:
+        description: "first episode"
+        required: false
+        type: string
+      last_ep:
+        description: "last episode"
+        required: false
+        type: string
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: pip install --quiet telethon
+      - name: Run
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          ACTION: ${{ inputs.action }}
+          SERIES: ${{ inputs.series }}
+          FIRST_EP: ${{ inputs.first_ep }}
+          LAST_EP: ${{ inputs.last_ep }}
+        run: python scripts/wyay_transfer.py
