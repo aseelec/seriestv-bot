@@ -1,0 +1,35 @@
+name: Publish mini app page to GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch page and logo from Render
+        run: |
+          mkdir -p docs
+          curl -fsSL https://seriestv-bot.onrender.com/app -o docs/index.html
+          curl -fsSL https://seriestv-bot.onrender.com/app/logo.png -o docs/logo.png
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("docs/index.html")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace('src="/app/logo.png"', 'src="logo.png"')
+          p.write_text(s, encoding="utf-8")
+          Path("docs/.nojekyll").write_text("")
+          print(len(s), "bytes")
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "aseelec"
+          git config user.email "aseelesportsclub@gmail.com"
+          git add docs
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "feat: publish the mini app page for GitHub Pages"
+          git push
