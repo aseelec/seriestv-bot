@@ -32,16 +32,6 @@ def dump(msg):
     return rows
 
 
-async def show(client, entity, tag):
-    msgs = await client.get_messages(entity, limit=4)
-    for m in msgs:
-        if m.reply_markup:
-            print(tag, "MSG", m.id, "buttons:", dump(m), flush=True)
-            return m
-    print(tag, "no buttons", flush=True)
-    return None
-
-
 async def main():
     series = os.environ.get("SERIES_ID") or "ahla-naseeb"
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
@@ -50,35 +40,23 @@ async def main():
         entity = await client.get_entity(WYAY)
         await client.send_message(entity, "/start " + series)
         await asyncio.sleep(6)
-        msg = await show(client, entity, "START")
-        for i in range(6):
-            if msg is None:
+        card = None
+        for m in await client.get_messages(entity, limit=4):
+            if m.reply_markup:
+                card = m
                 break
-            nxt = None
-            for row in msg.reply_markup.rows:
-                for b in row.buttons:
-                    if "التالي" in (b.text or ""):
-                        nxt = b
-            if nxt is None:
-                print("no NEXT on page", i, flush=True)
+        print("START", card.id if card else None, dump(card), flush=True)
+        for i in range(3):
+            if card is None:
                 break
             try:
-                res = await msg.click(data=nxt.data)
-                print("click", i, "->", type(res).__name__ if res else None, flush=True)
+                await card.click(text="التالي")
+                print("clicked", i, flush=True)
             except Exception as exc:  # noqa: BLE001
-                print("click error", i, type(exc).__name__, str(exc)[:120], flush=True)
-            await asyncio.sleep(6)
-            latest = await client.get_messages(entity, limit=4)
-            shown = None
-            for m in latest:
-                if m.reply_markup:
-                    print("PAGE", i + 1, "MSG", m.id, "buttons:", dump(m), flush=True)
-                    shown = m
-                    break
-            if shown is None:
-                print("PAGE", i + 1, "no buttons", flush=True)
-                break
-            msg = shown
+                print("click error", type(exc).__name__, str(exc)[:120], flush=True)
+            await asyncio.sleep(8)
+            for m in await client.get_messages(entity, limit=3):
+                print("after", i, "MSG", m.id, dump(m), flush=True)
     finally:
         await client.disconnect()
 
