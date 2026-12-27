@@ -51,63 +51,28 @@ def pick_quality(texts, want: str):
     return None
 
 
-async def search_recent_for_ep(client, entity, ep: str, limit: int = 25):
-    """Any recent card in the chat whose buttons include this episode number."""
-    for m in await client.get_messages(entity, limit=limit):
-        texts = button_texts(m)
-        if ep in texts:
-            return m
+async def find_card_with_ep(client, entity, ep: str, tries: int = 14, wait: int = 5):
+    """Look for a card carrying this episode. The owner may be pressing «التالي»
+    by hand at the same time, so poll for a while."""
+    for _ in range(tries):
+        for m in await client.get_messages(entity, limit=25):
+            if ep in button_texts(m):
+                return m
+        await asyncio.sleep(wait)
     return None
 
 
-async def fresh_card(client, entity, series):
-    await client.send_message(entity, "/start " + series)
-    await asyncio.sleep(5)
-    for m in await client.get_messages(entity, limit=6):
-        if button_texts(m):
-            return m
-    return None
-
-
-async def find_episode_msg(client, entity, start_msg, ep: str):
-    msg = start_msg
-    for _ in range(8):
-        if ep in button_texts(msg):
-            return msg
-        if not any(NEXT in t for t in button_texts(msg)):
-            return None
-        try:
-            await msg.click(text=NEXT)
-        except Exception as exc:  # noqa: BLE001
-            print("next click failed:", type(exc).__name__, str(exc)[:80], flush=True)
-            return None
-        await asyncio.sleep(4)
-        newest = None
-        for m in await client.get_messages(entity, limit=5):
-            if button_texts(m):
-                newest = m
-                break
-        if newest is None:
-            return None
-        msg = newest
-    return msg if ep in button_texts(msg) else None
-
-
-async def open_episode(client, entity, series, ep: int):
-    """Find the episode button: first in the cards already in the chat (Wyay
-    keeps older episode pages there), then by paging with Next."""
-    emsg = await search_recent_for_ep(client, entity, str(ep))
+async def open_episode(client, entity, ep: int):
+    emsg = await find_card_with_ep(client, entity, str(ep))
     if emsg is None:
-        card = await fresh_card(client, entity, series)
-        if card is None:
-            print("ep", ep, "no card", flush=True)
-            return None
-        emsg = await find_episode_msg(client, entity, card, str(ep))
-    if emsg is None:
-        print("ep", ep, "not found", flush=True)
+        print("ep", ep, "no card has this episode", flush=True)
         return None
-    await emsg.click(text=str(ep))
-    for _ in range(6):
+    try:
+        await emsg.click(text=str(ep))
+    except Exception as exc:  # noqa: BLE001
+        print("ep", ep, "click failed:", type(exc).__name__, str(exc)[:80], flush=True)
+        return None
+    for _ in range(8):
         await asyncio.sleep(3)
         for m in await client.get_messages(entity, limit=4):
             if pick_quality(button_texts(m), "4xx") or pick_quality(button_texts(m), "720"):
@@ -116,9 +81,20 @@ async def open_episode(client, entity, series, ep: int):
     return None
 
 
-async def grab(client, entity, bot, qmsg, ep: int, label: str) -> bool:
-    await qmsg.click(text=label)
-    marker = qmsg.id
+async def pick_quality_video(client, entity, qmsg, ep: int, want: str):
+    friend = await client.get_messages(entity, ids=qmsg.id)
+    label = pick_quality(button_texts(friend), want)
+    if not label:
+        print("ep", ep, want, "quality button gone", flush=True)
+        qmsg = await open_episode(client, entity, ep)
+        if qmsg is None:
+            return None, None
+        friend = await client.get_messages(entity, ids=qmsg.id)
+        label = pick_quality(button_texts(friend), want)
+        if not label:
+            return None, None
+    await friend.click(text=label)
+    marker = friend.id
     for _ in range(12):
         await asyncio.sleep(4)
         for m in await client.get_messages(entity, limit=6):
@@ -126,11 +102,10 @@ async def grab(client, entity, bot, qmsg, ep: int, label: str) -> bool:
                 continue
             if getattr(m, "media", None) and getattr(m, "file", None):
                 if (m.file.mime_type or "").startswith("video"):
-                    await client.forward_messages(bot, [m], from_peer=entity)
-                    print("DONE ep", ep, label, "->", m.id, flush=True)
-                    return True
+                    print("GOT ep", ep, label, "->", m.id, flush=True)
+                    return m.id, label
     print("ep", ep, label, "no video", flush=True)
-    return False
+    return None, None
 
 
 async def main() -> None:
@@ -140,15 +115,19 @@ async def main() -> None:
     quals = [q.strip() for q in (os.environ.get("QUALITIES") or "4xx,720,1080").split(",") if q.strip()]
     spacing = int(os.environ.get("SPACING") or "12")
     max_items = int(os.environ.get("MAX_ITEMS") or "24")
+    fwd_gap = int(os.environ.get("FWD_GAP") or "10")
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
     try:
         me = await client.get_me()
         print("logged in as", me.username, me.id, "qualities", quals, "max", max_items, flush=True)
         entity = await client.get_entity(WYAY)
+        await client.send_message(entity, "/start " + series)
+        await asyncio.sleep(5)
         bot = await client.get_entity(OUR_BOT)
         done = 0
         failed = []
+        collected = []  # (ep, label, msg_id)
         processed = 0
         stop = False
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
@@ -159,19 +138,16 @@ async def main() -> None:
                 if stop:
                     break
                 ok = False
-                for attempt in range(4):
+                for attempt in range(3):
                     try:
                         if qmsg is None:
-                            qmsg = await open_episode(client, entity, series, ep)
+                            qmsg = await open_episode(client, entity, ep)
                         if qmsg is None:
                             break
-                        friend = await client.get_messages(entity, ids=qmsg.id)
-                        label = pick_quality(button_texts(friend), want)
-                        if not label:
-                            qmsg = None
-                            continue
-                        ok = await grab(client, entity, bot, friend, ep, label)
-                        if ok:
+                        mid, label = await pick_quality_video(client, entity, qmsg, ep, want)
+                        if mid is not None:
+                            collected.append((ep, label, mid))
+                            ok = True
                             break
                     except FloodWaitError as e:
                         wait = int(getattr(e, "seconds", 60)) + 15
@@ -181,7 +157,7 @@ async def main() -> None:
                     except Exception as exc:  # noqa: BLE001
                         print("ep", ep, want, "error:", type(exc).__name__, str(exc)[:100], flush=True)
                         qmsg = None
-                    await asyncio.sleep(5)
+                    await asyncio.sleep(4)
                 if ok:
                     done += 1
                 else:
@@ -189,10 +165,30 @@ async def main() -> None:
                 processed += 1
                 await asyncio.sleep(spacing)
                 if processed >= max_items:
-                    print("REST: stopping after", processed, "items", flush=True)
+                    print("REST: stopping picks after", processed, "items", flush=True)
                     stop = True
                     break
-        print("FINISHED done=", done, "failed=", failed, "last_ep=", ep, flush=True)
+        print("PICKS done=", done, "failed=", failed, "collected=", len(collected), flush=True)
+        # Now forward everything in one go, spaced out.
+        for ep, label, mid in collected:
+            try:
+                m = await client.get_messages(entity, ids=mid)
+                await client.forward_messages(bot, [m], from_peer=entity)
+                print("FWD ep", ep, label, "->", mid, flush=True)
+            except FloodWaitError as e:
+                wait = int(getattr(e, "seconds", 60)) + 15
+                print("fwd flood wait", wait, flush=True)
+                await asyncio.sleep(wait)
+                try:
+                    m = await client.get_messages(entity, ids=mid)
+                    await client.forward_messages(bot, [m], from_peer=entity)
+                    print("FWD ep", ep, label, "->", mid, flush=True)
+                except Exception as exc:  # noqa: BLE001
+                    print("fwd failed ep", ep, type(exc).__name__, flush=True)
+            except Exception as exc:  # noqa: BLE001
+                print("fwd failed ep", ep, type(exc).__name__, str(exc)[:80], flush=True)
+            await asyncio.sleep(fwd_gap)
+        print("FINISHED forwarded=", len(collected), flush=True)
     finally:
         await client.disconnect()
 
