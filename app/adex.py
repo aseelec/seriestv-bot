@@ -10,6 +10,7 @@ All keys and ids come from Render's Environment Variables; none live here.
 from __future__ import annotations
 
 import logging
+import traceback
 from types import SimpleNamespace
 from typing import Optional
 
@@ -32,14 +33,24 @@ def _service() -> AiogramAds:
     return _service
 
 
-async def _bump(state, key: str) -> None:
-    """Count one ad event in the settings table: shown / noad / fail."""
+async def _bump(state, key: str, amount: int = 1) -> None:
+    """Count one ad event in the settings table: shown / noad / fail / err."""
     try:
         current = await state.db.get_setting(key)
-        value = int(current or 0) + 1
+        value = int(current or 0) + amount
         await state.db.set_setting(key, str(value))
     except Exception:  # noqa: BLE001 - counting never blocks an ad
         log.exception("could not bump %s", key)
+
+
+async def _record_error(state, exc: BaseException) -> None:
+    """Keep the last error text so the stats query shows what broke."""
+    try:
+        brief = f"{type(exc).__name__}: {exc}"[:120]
+        tail = traceback.format_exc().strip().splitlines()[-3:]
+        await state.db.set_setting("adex_err", (brief + " | " + " / ".join(tail))[:400])
+    except Exception:  # noqa: BLE001
+        pass
 
 
 async def show_ad(state, user) -> Optional[Ad]:
@@ -47,9 +58,10 @@ async def show_ad(state, user) -> Optional[Ad]:
     reason to lose the episode."""
     try:
         ad = await _service().maybe_show_ad(state.bot, int(user.id), user)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         log.exception("ad slot failed")
         await _bump(state, "adex_fail")
+        await _record_error(state, exc)
         return None
     if ad is None:
         await _bump(state, "adex_noad")
