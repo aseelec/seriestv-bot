@@ -83,6 +83,16 @@ async def press(client, entity, msg_id, data):
     return await client.get_messages(entity, ids=msg_id)
 
 
+async def fresh_card(client, entity, series):
+    """رسالة /start جديدة لما البطاقة تختفي."""
+    await client.send_message(entity, "/start " + series)
+    await asyncio.sleep(5)
+    for m in await client.get_messages(entity, limit=4):
+        if buttons(m):
+            return m
+    return None
+
+
 async def main() -> None:
     series = (os.environ.get("SERIES") or "").strip()
     first_ep = int((os.environ.get("FIRST_EP") or "").strip())
@@ -100,13 +110,7 @@ async def main() -> None:
         print("logged in as", me.username, me.id, "qualities", quals, flush=True)
         entity = await client.get_entity(WYAY)
         bot = await client.get_entity(OUR_BOT)
-        await client.send_message(entity, "/start " + series)
-        await asyncio.sleep(5)
-        card = None
-        for m in await client.get_messages(entity, limit=4):
-            if buttons(m):
-                card = m
-                break
+        card = await fresh_card(client, entity, series)
         if card is None:
             print("no card after /start", flush=True)
             return
@@ -119,15 +123,20 @@ async def main() -> None:
             if stop:
                 break
             found = False
-            for _ in range(8):
+            for attempt in range(10):
                 if card is not None and str(ep) in texts(card):
                     found = True
                     break
                 nd = data_for(card, "التالي")
-                if not nd:
+                if nd:
+                    card = await press(client, entity, card.id, nd)
+                    print("next page ->", texts(card)[:3], flush=True)
+                    continue
+                # البطاقة اختفت أو ما فيها «التالي»: افتح واحدة جديدة
+                card = await fresh_card(client, entity, series)
+                print("fresh card ->", texts(card)[:3] if card else None, flush=True)
+                if card is None:
                     break
-                card = await press(client, entity, card.id, nd)
-                print("next page ->", texts(card)[:3], flush=True)
             if not found:
                 print("ep", ep, "not on any page", flush=True)
                 failed.extend(f"{ep}:{q}" for q in quals)
@@ -155,6 +164,10 @@ async def main() -> None:
                         break
                     try:
                         marker = page.id
+祖 = None
+                    except Exception:  # noqa: BLE001
+                        break
+                    try:
                         await client(GetBotCallbackAnswerRequest(peer=entity, msg_id=page.id, data=qd))
                     except FloodWaitError as e:
                         w = int(getattr(e, "seconds", 60)) + 15
@@ -203,7 +216,7 @@ async def main() -> None:
             if bd:
                 card = await press(client, entity, page.id, bd)
             else:
-                card = await client.get_messages(entity, ids=card_id)
+                card = None
             print("back to list:", texts(card)[:4] if card else None, flush=True)
             await asyncio.sleep(4)
         print("PICKS done=", done, "failed=", failed, "collected=", len(collected), flush=True)
