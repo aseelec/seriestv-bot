@@ -13,7 +13,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, BotCommandScopeChat, Update
 from fastapi import FastAPI, Request, Response
 
-from . import adflow, miniapp
+from . import miniapp
 from .config import Settings
 from .db import Database
 from .gate import AllowAllGate
@@ -139,7 +139,6 @@ def create_app(state: AppState, dp: Dispatcher) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await state.db.connect()
-        await adflow.ensure_table(state)
         await _on_startup(state, dp)
         try:
             yield
@@ -152,19 +151,7 @@ def create_app(state: AppState, dp: Dispatcher) -> FastAPI:
     async def healthz() -> dict[str, bool]:
         return {"ok": True}
 
-    adflow.register_routes(app, state)
     miniapp.register_routes(app)
-
-    @app.get("/reward")
-    async def reward(userid: str = "") -> dict[str, bool]:
-        """AdsGram's optional server callback: acknowledge the reward event.
-
-        AdsGram calls this URL with the Telegram id in place of [userId].
-        Delivery itself is gated by the Mini App's own token, so this endpoint
-        only records the event and answers OK.
-        """
-        log.info("adsgram reward callback userid=%s", userid)
-        return {"ok": True}
 
     @app.get("/")
     async def root() -> dict[str, str]:
