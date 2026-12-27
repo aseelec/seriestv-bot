@@ -13,7 +13,6 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, BotCommandScopeChat, Update
 from fastapi import FastAPI, Request, Response
 
-from . import miniapp
 from .config import Settings
 from .db import Database
 from .gate import AllowAllGate
@@ -150,8 +149,6 @@ def create_app(state: AppState, dp: Dispatcher) -> FastAPI:
     @app.get("/healthz")
     async def healthz() -> dict[str, bool]:
         return {"ok": True}
-
-    miniapp.register_routes(app)
 
     @app.get("/")
     async def root() -> dict[str, str]:
