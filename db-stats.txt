@@ -1,31 +1,31 @@
 Unable to find image 'postgres:18-alpine' locally
 18-alpine: Pulling from library/postgres
-bc1158b21424: Pulling fs layer
 d4ce4616af0f: Pulling fs layer
+ad69d16e9605: Pulling fs layer
 825740e4b121: Pulling fs layer
 a7a378b9e450: Pulling fs layer
+bc1158b21424: Pulling fs layer
 1de743a9c557: Pulling fs layer
-ad69d16e9605: Pulling fs layer
 da0a1c98e295: Pulling fs layer
 574c1d5ba9b8: Pulling fs layer
-d4ce4616af0f: Download complete
-825740e4b121: Download complete
-ad69d16e9605: Download complete
 574c1d5ba9b8: Download complete
-bc1158b21424: Download complete
+d4ce4616af0f: Download complete
+ad69d16e9605: Download complete
+825740e4b121: Download complete
 a7a378b9e450: Download complete
 da0a1c98e295: Download complete
+bc1158b21424: Download complete
 cf0f29fe9c17: Download complete
+574c1d5ba9b8: Pull complete
+da0a1c98e295: Pull complete
+bc1158b21424: Pull complete
 0537327d5682: Download complete
 ad69d16e9605: Pull complete
-574c1d5ba9b8: Pull complete
-bc1158b21424: Pull complete
-da0a1c98e295: Pull complete
 1de743a9c557: Download complete
-1de743a9c557: Pull complete
 d4ce4616af0f: Pull complete
 825740e4b121: Pull complete
 a7a378b9e450: Pull complete
+1de743a9c557: Pull complete
 Digest: sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 Status: Downloaded newer image for postgres:18-alpine
 ad_tokens total=3578
@@ -35,7 +35,7 @@ ad_tokens distinct users=1658
 ad_tokens used distinct users=1366
 tokens since 00:00Z=3578
 tokens used since 00:00Z=2917
-deliveries today=3307
-users total=15660
+deliveries today=6186
+users total=15882
 last 5 tokens: 845397599 new 2026-12-27T10:58:39+00:00 | 454923784 used 2026-12-27T10:57:28+00:00 | 5175252945 used 2026-12-27T10:52:36+00:00 | 9050075425 used 2026-12-27T10:52:14+00:00 | 1075650066 used 2026-12-27T10:51:54+00:00
 adex adex_noad=336
