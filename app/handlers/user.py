@@ -24,9 +24,9 @@ from ..utils import chunk
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
-# كم حلقة تطلع في الصفحة الواحدة، وكم زر في الصف.
+# كم حلقة تطلع في الصفحة الواحدة، وكم زر في الصف (حلقة واحدة في كل صف).
 PAGE_SIZE = 20
-BUTTONS_PER_ROW = 2
+BUTTONS_PER_ROW = 1
 
 
 async def _safe_answer(
@@ -127,7 +127,7 @@ def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarku
 async def _series_screen(
     state: AppState, user_id: int, series: dict, page: int = 0
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Build the series screen: the newest episodes first in rows of two, twenty
+    """Build the series screen: the newest episodes first, one per row, twenty
     per page, with «المزيد» for the next page of older episodes and the notify +
     home buttons underneath."""
     series_id = int(series["id"])
