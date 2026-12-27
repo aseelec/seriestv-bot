@@ -22,19 +22,20 @@ from .ads_core import Ad, AdRequester, AdsConfig
 log = logging.getLogger("ads")
 
 _session: Optional[aiohttp.ClientSession] = None
-_service: Optional[AiogramAds] = None
+_slot: Optional[AiogramAds] = None
 
 
 def _service() -> AiogramAds:
-    global _session, _service
-    if _service is None:
+    """Build the slot once (and its HTTP session), then reuse it."""
+    global _session, _slot
+    if _slot is None:
         _session = aiohttp.ClientSession()
-        _service = AiogramAds(AdRequester(AdsConfig(), _session))
-    return _service
+        _slot = AiogramAds(AdRequester(AdsConfig(), _session))
+    return _slot
 
 
 async def _bump(state, key: str, amount: int = 1) -> None:
-    """Count one ad event in the settings table: shown / noad / fail / err."""
+    """Count one ad event in the settings table: shown / noad / fail."""
     try:
         current = await state.db.get_setting(key)
         value = int(current or 0) + amount
