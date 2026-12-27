@@ -1,0 +1,24 @@
+name: Patch emoji
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python scripts/patch_emoji.py
+      - run: python -m compileall -q app
+      - run: |
+          git config user.name "aseelec"
+          git config user.email "aseeleosportsclub@gmail.com"
+          git add -A
+          git commit -m "tweak: play button emoji on episode buttons" || exit 0
+          git push
