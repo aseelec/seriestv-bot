@@ -157,7 +157,7 @@ async def _series_screen(
         for choice in shown:
             episode_buttons.append(
                 InlineKeyboardButton(
-                    text=f"🎬 {choice['episode_number']}",
+                    text=f"▶️ {choice['episode_number']}",
                     callback_data=f"ep:{choice['episode']['id']}",
                 )
             )
