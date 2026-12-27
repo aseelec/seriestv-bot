@@ -32,14 +32,32 @@ def _service() -> AiogramAds:
     return _service
 
 
+async def _bump(state, key: str) -> None:
+    """Count one ad event in the settings table: shown / noad / fail."""
+    try:
+        current = await state.db.get_setting(key)
+        value = int(current or 0) + 1
+        await state.db.set_setting(key, str(value))
+    except Exception:  # noqa: BLE001 - counting never blocks an ad
+        log.exception("could not bump %s", key)
+
+
 async def show_ad(state, user) -> Optional[Ad]:
     """Offer one ad to this user. Never raises: a dead ad network is not a
     reason to lose the episode."""
     try:
-        return await _service().maybe_show_ad(state.bot, int(user.id), user)
+        ad = await _service().maybe_show_ad(state.bot, int(user.id), user)
     except Exception:  # noqa: BLE001
         log.exception("ad slot failed")
+        await _bump(state, "adex_fail")
         return None
+    if ad is None:
+        await _bump(state, "adex_noad")
+    elif ad.network == "adsun":
+        await _bump(state, "adsun_shown")
+    else:
+        await _bump(state, "adex_shown")
+    return ad
 
 
 async def send_adex_ad(
