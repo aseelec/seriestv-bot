@@ -39,6 +39,7 @@ ADMIN_COMMANDS = [
     BotCommand(command="setstartpic", description="صورة /start"),
     BotCommand(command="setposter", description="بوستر مسلسل"),
     BotCommand(command="cleanup", description="حذف الحلقات المنتهية"),
+    BotCommand(command="stats", description="إحصاءات البوت والإعلانات"),
     BotCommand(command="support", description="رسائل الدعم الجديدة"),
     BotCommand(command="admin", description="أوامر الإدارة"),
     BotCommand(command="id", description="معرفاتك"),
