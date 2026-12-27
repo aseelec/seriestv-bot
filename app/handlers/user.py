@@ -24,9 +24,9 @@ from ..utils import chunk
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
-# 20 حلقة في الصفحة: صفّان أفقيان، كل صف 10 أزرار.
-PAGE_SIZE = 20
-BUTTONS_PER_ROW = 10
+# 15 حلقة في الصفحة: 3 صفوف أفقيًا، كل صف 5 أزرار.
+PAGE_SIZE = 15
+BUTTONS_PER_ROW = 5
 
 
 async def _safe_answer(
@@ -127,9 +127,9 @@ def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarku
 async def _series_screen(
     state: AppState, user_id: int, series: dict, page: int = 0
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Build the series screen: the newest episodes first as two horizontal rows
-    of ten, with «المزيد» for the next page of older episodes and the notify +
-    home buttons underneath."""
+    """Build the series screen: the newest episodes first as three horizontal
+    rows of five, with «المزيد» for the next page of older episodes and the
+    notify + home buttons underneath."""
     series_id = int(series["id"])
     choices = await state.db.list_episode_numbers(series_id)
     # الأحدث أولًا: الصفحة الأولى تعرض آخر الحلقات، و«المزيد» تنزل للأقدم.
@@ -157,7 +157,7 @@ async def _series_screen(
         for choice in shown:
             episode_buttons.append(
                 InlineKeyboardButton(
-                    text=str(choice["episode_number"]),
+                    text=f"🎬 {choice['episode_number']}",
                     callback_data=f"ep:{choice['episode']['id']}",
                 )
             )
