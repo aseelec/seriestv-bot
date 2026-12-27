@@ -127,10 +127,13 @@ def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarku
 async def _series_screen(
     state: AppState, user_id: int, series: dict, page: int = 0
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Build the series screen: episodes in rows of two, twenty per page, with
-    «المزيد» for the next page and the notify + home buttons underneath."""
+    """Build the series screen: episodes from the first one in rows of two,
+    twenty per page, with «المزيد» for the next page and the notify + home
+    buttons underneath."""
     series_id = int(series["id"])
     choices = await state.db.list_episode_numbers(series_id)
+    # الحلقة الأولى أولًا: الصفحة الأولى تبدأ من الحلقة 1 لا من الأحدث.
+    choices = sorted(choices, key=lambda item: int(item["episode_number"]))
     title = html.escape(series["title"])
     subscribed = await state.db.is_subscribed(user_id, series_id)
     notify_label = "🔔 تابع الجديد" if not subscribed else "🔕 إلغاء المتابعة"
