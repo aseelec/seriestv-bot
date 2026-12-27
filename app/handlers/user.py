@@ -160,10 +160,21 @@ async def _show_list_screen(
     callback: CallbackQuery,
     text: str,
     keyboard: InlineKeyboardMarkup | None,
+    photo: str | None = None,
 ) -> None:
-    """Edit the tapped message into the new list screen and remember it."""
+    """Show the next list screen, whether the message on screen is text or a photo.
+
+    A photo message carries no text, so it cannot be edited into a text screen:
+    it is removed and a fresh screen is sent instead. Any other edit failure
+    falls back to the same route, so a button tap never leaves the chat stuck.
+    """
     message = callback.message
     if not isinstance(message, Message):
+        return
+    chat_id = message.chat.id
+    if message.photo:
+        await state.delete_list_message(chat_id, message.message_id)
+        await state.send_list_message(chat_id, text, reply_markup=keyboard, photo=photo)
         return
     try:
         await message.edit_text(
@@ -175,21 +186,37 @@ async def _show_list_screen(
         reason = str(exc).lower()
         if "message is not modified" in reason:
             pass
-        elif "message to edit not found" in reason or "message can't be edited" in reason:
-            # Button pressed on a list message that is gone: send a fresh one.
-            await state.send_list_message(message.chat.id, text, reply_markup=keyboard)
-            return
         else:
-            raise
+            # Gone, uneditable or a photo screen: send a fresh list message.
+            log.info("edit failed chat=%s, resending screen: %s", chat_id, exc)
+            await state.delete_list_message(chat_id, message.message_id)
+            await state.send_list_message(
+                chat_id, text, reply_markup=keyboard, photo=photo
+            )
+            return
     except TelegramAPIError as exc:
-        log.info("could not edit list screen chat=%s: %s", message.chat.id, exc)
+        log.info("could not edit list screen chat=%s: %s", chat_id, exc)
+        await state.delete_list_message(chat_id, message.message_id)
+        await state.send_list_message(chat_id, text, reply_markup=keyboard, photo=photo)
         return
-    await state.adopt_list_message(message.chat.id, message.message_id)
+    await state.adopt_list_message(chat_id, message.message_id)
 
 
 def build_user_router(state: AppState) -> Router:
     router = Router(name="user")
     router.message.filter(F.chat.type == "private")
+
+    async def start_photo() -> str | None:
+        try:
+            return await state.db.get_setting("start_photo") or None
+        except Exception:  # noqa: BLE001 - a banner never blocks /start
+            return None
+
+    async def series_poster(series_id: int) -> str | None:
+        try:
+            return await state.db.get_setting(f"poster:{series_id}") or None
+        except Exception:  # noqa: BLE001
+            return None
 
     async def send_series_list(message: Message, *, welcome: bool = False) -> None:
         series = await state.db.list_series(active_only=True)
@@ -199,9 +226,7 @@ def build_user_router(state: AppState) -> Router:
                 WELCOME_EMPTY if welcome else "ما في مسلسلات متاحة حالياً. جرّب بعدين.",
             )
             return
-        photo = None
-        if welcome:
-            photo = await state.db.get_setting("start_photo") or None
+        photo = await start_photo() if welcome else None
         await state.send_list_message(
             message.chat.id,
             WELCOME_TEXT if welcome else "اختر مسلسل 👇",
@@ -308,18 +333,14 @@ def build_user_router(state: AppState) -> Router:
             return
         series = await state.db.list_series(active_only=True)
         if not series:
-            await _show_list_screen(
-                state,
-                callback,
-                WELCOME_EMPTY,
-                None,
-            )
+            await _show_list_screen(state, callback, WELCOME_EMPTY, None)
             return
         await _show_list_screen(
             state,
             callback,
             WELCOME_TEXT,
             _series_keyboard(series),
+            photo=await start_photo(),
         )
 
     @router.callback_query(F.data.startswith("series:"))
@@ -340,13 +361,9 @@ def build_user_router(state: AppState) -> Router:
 
         text, keyboard = await _series_screen(state, callback.from_user.id, series)
         await _safe_answer(callback)
-        poster = await state.db.get_setting(f"poster:{series_id}") or None
-        if poster:
-            await state.send_list_message(
-                callback.message.chat.id, text, reply_markup=keyboard, photo=poster
-            )
-            return
-        await _show_list_screen(state, callback, text, keyboard)
+        await _show_list_screen(
+            state, callback, text, keyboard, photo=await series_poster(series_id)
+        )
 
     @router.callback_query(F.data.startswith("notify:"))
     async def cb_notify(callback: CallbackQuery) -> None:
@@ -371,7 +388,9 @@ def build_user_router(state: AppState) -> Router:
             else "🔕 تم إلغاء إشعارات هذا المسلسل"
         )
         text, keyboard = await _series_screen(state, callback.from_user.id, series)
-        await _show_list_screen(state, callback, text, keyboard)
+        await _show_list_screen(
+            state, callback, text, keyboard, photo=await series_poster(series_id)
+        )
 
     @router.callback_query(F.data.startswith("ep:"))
     async def cb_episode(callback: CallbackQuery) -> None:
