@@ -24,9 +24,9 @@ from ..utils import chunk
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
-# كم حلقة تطلع في الصفحة الواحدة، وكم زر في الصف (حلقة واحدة في كل صف).
+# 20 حلقة في الصفحة: صفّان أفقيان، كل صف 10 أزرار.
 PAGE_SIZE = 20
-BUTTONS_PER_ROW = 1
+BUTTONS_PER_ROW = 10
 
 
 async def _safe_answer(
@@ -127,8 +127,8 @@ def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarku
 async def _series_screen(
     state: AppState, user_id: int, series: dict, page: int = 0
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Build the series screen: the newest episodes first, one per row, twenty
-    per page, with «المزيد» for the next page of older episodes and the notify +
+    """Build the series screen: the newest episodes first as two horizontal rows
+    of ten, with «المزيد» for the next page of older episodes and the notify +
     home buttons underneath."""
     series_id = int(series["id"])
     choices = await state.db.list_episode_numbers(series_id)
@@ -155,10 +155,10 @@ async def _series_screen(
             text += f"\n\n📄 صفحة {page + 1} من {pages}"
         episode_buttons: list[InlineKeyboardButton] = []
         for choice in shown:
-            label = f"الحلقة {choice['episode_number']}"
             episode_buttons.append(
                 InlineKeyboardButton(
-                    text=label, callback_data=f"ep:{choice['episode']['id']}"
+                    text=str(choice["episode_number"]),
+                    callback_data=f"ep:{choice['episode']['id']}",
                 )
             )
         rows = chunk(episode_buttons, BUTTONS_PER_ROW)
