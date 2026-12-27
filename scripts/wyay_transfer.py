@@ -16,6 +16,7 @@ BASE = "https://api.render.com/v1"
 WYAY = "WyayTvApp"
 OUR_BOT = "Seriestv_Facebook_bot"
 NEXT = "التالي"
+BACK = "الحلقات"
 QNUM = re.compile(r"(\d{3,4})\s*p", re.I)
 
 
@@ -52,14 +53,28 @@ def pick_quality(texts, want: str):
 
 
 async def find_card_with_ep(client, entity, ep: str, tries: int = 14, wait: int = 5):
-    """Look for a card carrying this episode. The owner may be pressing «التالي»
-    by hand at the same time, so poll for a while."""
     for _ in range(tries):
         for m in await client.get_messages(entity, limit=25):
             if ep in button_texts(m):
                 return m
         await asyncio.sleep(wait)
     return None
+
+
+async def back_to_episodes(client, entity) -> None:
+    """Wyay's quality screen has a «الحلقات» button: press it to get the list back."""
+    for _ in range(8):
+        for m in await client.get_messages(entity, limit=6):
+            if any(BACK in t for t in button_texts(m)):
+                try:
+                    await m.click(text=BACK)
+                    print("back to episodes", flush=True)
+                except Exception as exc:  # noqa: BLE001
+                    print("back click failed:", type(exc).__name__, str(exc)[:80], flush=True)
+                await asyncio.sleep(4)
+                return
+        await asyncio.sleep(3)
+    print("no back button found", flush=True)
 
 
 async def open_episode(client, entity, ep: int):
@@ -86,14 +101,12 @@ async def pick_quality_video(client, entity, qmsg, ep: int, want: str):
     label = pick_quality(button_texts(friend), want)
     if not label:
         print("ep", ep, want, "quality button gone", flush=True)
-        qmsg = await open_episode(client, entity, ep)
-        if qmsg is None:
-            return None, None
-        friend = await client.get_messages(entity, ids=qmsg.id)
-        label = pick_quality(button_texts(friend), want)
-        if not label:
-            return None, None
-    await friend.click(text=label)
+        return None, None
+    try:
+        await friend.click(text=label)
+    except Exception as exc:  # noqa: BLE001
+        print("ep", ep, want, "quality click failed:", type(exc).__name__, str(exc)[:80], flush=True)
+        return None, None
     marker = friend.id
     for _ in range(12):
         await asyncio.sleep(4)
@@ -113,7 +126,7 @@ async def main() -> None:
     first_ep = (os.environ.get("FIRST_EP") or "").strip()
     last_ep = (os.environ.get("LAST_EP") or first_ep).strip()
     quals = [q.strip() for q in (os.environ.get("QUALITIES") or "4xx,720,1080").split(",") if q.strip()]
-    spacing = int(os.environ.get("SPACING") or "12")
+    spacing = int(os.environ.get("SPACING") or "10")
     max_items = int(os.environ.get("MAX_ITEMS") or "24")
     fwd_gap = int(os.environ.get("FWD_GAP") or "10")
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
@@ -127,21 +140,20 @@ async def main() -> None:
         bot = await client.get_entity(OUR_BOT)
         done = 0
         failed = []
-        collected = []  # (ep, label, msg_id)
+        collected = []
         processed = 0
         stop = False
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
             if stop:
                 break
-            qmsg = None
             for want in quals:
                 if stop:
                     break
                 ok = False
+                qmsg = None
                 for attempt in range(3):
                     try:
-                        if qmsg is None:
-                            qmsg = await open_episode(client, entity, ep)
+                        qmsg = await open_episode(client, entity, ep)
                         if qmsg is None:
                             break
                         mid, label = await pick_quality_video(client, entity, qmsg, ep, want)
@@ -153,15 +165,15 @@ async def main() -> None:
                         wait = int(getattr(e, "seconds", 60)) + 15
                         print("ep", ep, want, "flood wait", wait, flush=True)
                         await asyncio.sleep(wait)
-                        qmsg = None
                     except Exception as exc:  # noqa: BLE001
                         print("ep", ep, want, "error:", type(exc).__name__, str(exc)[:100], flush=True)
-                        qmsg = None
                     await asyncio.sleep(4)
                 if ok:
                     done += 1
                 else:
                     failed.append(f"{ep}:{want}")
+                # الرجوع لقائمة الحلقات بعد كل جودة
+                await back_to_episodes(client, entity)
                 processed += 1
                 await asyncio.sleep(spacing)
                 if processed >= max_items:
@@ -169,7 +181,6 @@ async def main() -> None:
                     stop = True
                     break
         print("PICKS done=", done, "failed=", failed, "collected=", len(collected), flush=True)
-        # Now forward everything in one go, spaced out.
         for ep, label, mid in collected:
             try:
                 m = await client.get_messages(entity, ids=mid)
