@@ -33,35 +33,22 @@ def dump(msg):
 
 
 async def main():
-    series = os.environ.get("SERIES_ID") or "ahla-naseeb"
+    series = os.environ.get("SERIES_ID") or "hob-aswad"
+    ep = os.environ.get("EP") or "30"
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
     try:
         entity = await client.get_entity(WYAY)
         await client.send_message(entity, "/start " + series)
+        await asyncio.sleep(5)
+        print("-- after /start --", flush=True)
+        for m in await client.get_messages(entity, limit=3):
+            print("MSG", m.id, "|", (m.text or "")[:80].replace("\n", " "), "|", dump(m), flush=True)
+        await client.send_message(entity, ep)
         await asyncio.sleep(6)
-        card = None
+        print("-- after sending", ep, "--", flush=True)
         for m in await client.get_messages(entity, limit=4):
-            if m.reply_markup:
-                card = m
-                break
-        print("START", card.id, (card.text or "")[:80].replace("\n", " "), dump(card), flush=True)
-        await card.click(text="التالي")
-        await asyncio.sleep(8)
-        for m in await client.get_messages(entity, limit=5):
-            print("MSG", m.id, "| text:", (m.text or "")[:100].replace("\n", " "), "| buttons:", dump(m), flush=True)
-        # try again on the newest button message
-        newest = None
-        for m in await client.get_messages(entity, limit=5):
-            if m.reply_markup:
-                newest = m
-                break
-        if newest is not None:
-            await newest.click(text="التالي")
-            await asyncio.sleep(8)
-            print("--second click--", flush=True)
-            for m in await client.get_messages(entity, limit=5):
-                print("MSG", m.id, "| text:", (m.text or "")[:100].replace("\n", " "), "| buttons:", dump(m), flush=True)
+            print("MSG", m.id, "|", (m.text or "")[:120].replace("\n", " "), "|", dump(m), flush=True)
     finally:
         await client.disconnect()
 
