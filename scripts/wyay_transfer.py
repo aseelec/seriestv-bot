@@ -60,16 +60,38 @@ async def fresh_card(client, entity, series):
     return None
 
 
+async def newest_with_buttons(client, entity, after_id: int):
+    """The newest message that carries buttons: a page change can arrive as a
+    new message or as an edit of the old one."""
+    candidates = []
+    for m in await client.get_messages(entity, limit=6):
+        if button_texts(m):
+            candidates.append(m)
+    if not candidates:
+        return None
+    newest = max(candidates, key=lambda m: m.id)
+    if newest.id < after_id:
+        return await client.get_messages(entity, ids=after_id)
+    return newest
+
+
 async def find_episode_msg(client, entity, start_msg, ep: str):
     msg = start_msg
-    for _ in range(6):
+    for _ in range(10):
         if ep in button_texts(msg):
             return msg
         if not any(NEXT in t for t in button_texts(msg)):
             return None
-        await msg.click(text=NEXT)
+        try:
+            await msg.click(text=NEXT)
+        except Exception as exc:  # noqa: BLE001
+            print("next click failed:", type(exc).__name__, str(exc)[:80], flush=True)
+            return None
         await asyncio.sleep(3)
-        msg = await client.get_messages(entity, ids=msg.id)
+        nxt = await newest_with_buttons(client, entity, msg.id)
+        if nxt is None:
+            return None
+        msg = nxt
     return msg if ep in button_texts(msg) else None
 
 
