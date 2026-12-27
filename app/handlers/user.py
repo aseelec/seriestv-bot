@@ -6,7 +6,7 @@ import time
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import CommandStart
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -23,6 +23,10 @@ from ..utils import chunk
 
 log = logging.getLogger(__name__)
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
+
+# كم حلقة تطلع في الصفحة الواحدة، وكم زر في الصف.
+PAGE_SIZE = 20
+BUTTONS_PER_ROW = 2
 
 
 async def _safe_answer(
@@ -59,6 +63,8 @@ WELCOME_EMPTY = WELCOME_TEXT + "\n\n⏳ ما في مسلسلات متاحة حا
 SUPPORT_BUTTON_TEXT = "📞 تواصل مع الدعم"
 
 AD_BUTTON_TEXT = "▶️ شاهد إعلان وتصلك الحلقة تلقائيًا"
+
+MORE_BUTTON_TEXT = "⬅️ المزيد"
 
 
 def _series_keyboard(series: list[dict]) -> InlineKeyboardMarkup:
@@ -119,15 +125,21 @@ def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarku
 
 
 async def _series_screen(
-    state: AppState, user_id: int, series: dict
+    state: AppState, user_id: int, series: dict, page: int = 0
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Build the series screen: title, episode buttons in rows of 4, and the
-    notify + home buttons side by side."""
+    """Build the series screen: episodes in rows of two, twenty per page, with
+    «المزيد» for the next page and the notify + home buttons underneath."""
     series_id = int(series["id"])
     choices = await state.db.list_episode_numbers(series_id)
     title = html.escape(series["title"])
     subscribed = await state.db.is_subscribed(user_id, series_id)
     notify_label = "🔔 تابع الجديد" if not subscribed else "🔕 إلغاء المتابعة"
+
+    total = len(choices)
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = max(0, min(page, pages - 1))
+    start = page * PAGE_SIZE
+    shown = choices[start : start + PAGE_SIZE]
 
     # نص شاشة اختيار الحلقة الذي وافق عليه همام — يُستخدم حرفياً.
     header = f"🎬 {title}\n\n📺 اختر الحلقة التي تريد مشاهدتها 👇"
@@ -136,16 +148,26 @@ async def _series_screen(
         rows: list[list[InlineKeyboardButton]] = []
     else:
         text = header
+        if pages > 1:
+            text += f"\n\n📄 صفحة {page + 1} من {pages}"
         episode_buttons: list[InlineKeyboardButton] = []
-        for choice in choices:
-            # 4 أزرار في الصف الواحد (الحلقات المتاحة لا تتجاوز 4 عادةً)
+        for choice in shown:
             label = f"الحلقة {choice['episode_number']}"
             episode_buttons.append(
                 InlineKeyboardButton(
                     text=label, callback_data=f"ep:{choice['episode']['id']}"
                 )
             )
-        rows = chunk(episode_buttons, 4)
+        rows = chunk(episode_buttons, BUTTONS_PER_ROW)
+        if start + PAGE_SIZE < total:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=MORE_BUTTON_TEXT,
+                        callback_data=f"series:{series_id}:{page + 1}",
+                    )
+                ]
+            )
 
     rows.append(
         [
@@ -187,9 +209,7 @@ async def _show_list_screen(
                 pass
             else:
                 log.info("edit_media failed chat=%s: %s", chat_id, exc)
-                await message.answer_photo(
-                    photo, caption=text, reply_markup=keyboard
-                )
+                await message.answer_photo(photo, caption=text, reply_markup=keyboard)
                 await state.delete_list_message(chat_id, message.message_id)
                 return
         except TelegramAPIError as exc:
@@ -375,8 +395,10 @@ def build_user_router(state: AppState) -> Router:
         if not isinstance(callback.message, Message) or callback.from_user is None:
             await _safe_answer(callback)
             return
+        parts = (callback.data or "").split(":")
         try:
-            series_id = int((callback.data or "").split(":", 1)[1])
+            series_id = int(parts[1])
+            page = int(parts[2]) if len(parts) > 2 else 0
         except (IndexError, ValueError):
             await _safe_answer(callback)
             return
@@ -386,7 +408,7 @@ def build_user_router(state: AppState) -> Router:
             await _safe_answer(callback, "المسلسل غير متاح", show_alert=True)
             return
 
-        text, keyboard = await _series_screen(state, callback.from_user.id, series)
+        text, keyboard = await _series_screen(state, callback.from_user.id, series, page)
         await _safe_answer(callback)
         await _show_list_screen(
             state, callback, text, keyboard, photo=await series_poster(series_id)
