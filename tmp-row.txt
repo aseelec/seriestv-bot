@@ -1,1 +1,0 @@
-BUTTONS_PER_ROW = 1
