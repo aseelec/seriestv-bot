@@ -5,6 +5,7 @@ import urllib.request
 
 from telethon import TelegramClient
 from telethon.sessions import StringSession
+from telethon.tl.functions.messages import GetBotCallbackAnswerRequest
 
 API_ID = int(os.environ["TG_API_ID"].strip())
 API_HASH = os.environ["TG_API_HASH"].strip()
@@ -24,14 +25,6 @@ def render_get_env(key: str) -> str:
     return str(data.get("value") or "")
 
 
-def dump(msg):
-    rows = []
-    if msg and msg.reply_markup:
-        for row in msg.reply_markup.rows:
-            rows.append([getattr(b, "text", "") for b in row.buttons])
-    return rows
-
-
 async def main():
     series = os.environ.get("SERIES_ID") or "hob-aswad"
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
@@ -39,31 +32,33 @@ async def main():
     try:
         entity = await client.get_entity(WYAY)
         await client.send_message(entity, "/start " + series)
+        await asyncio.sleep(5)
         card = None
-        for _ in range(12):
-            await asyncio.sleep(0.7)
-            msgs = await client.get_messages(entity, limit=3)
-            for m in msgs:
-                if m.reply_markup:
-                    card = m
-                    break
-            if card is not None:
+        for m in await client.get_messages(entity, limit=3):
+            if m.reply_markup:
+                card = m
                 break
         if card is None:
             print("no card", flush=True)
             return
-        print("CARD", card.id, dump(card)[0], flush=True)
-        await card.click(text="التالي")
-        print("clicked immediately", flush=True)
-        for i in range(4):
-            await asyncio.sleep(2)
-            got = None
-            for m in await client.get_messages(entity, limit=3):
-                if m.reply_markup:
-                    got = m
-                    break
-            if got is not None:
-                print("AFTER", i, got.id, dump(got)[0], flush=True)
+        data = None
+        for row in card.reply_markup.rows:
+            for b in row.buttons:
+                if "التالي" in b.text or "السابق" in b.text:
+                    data = b.data
+                    print("button", b.text, "data=", data, flush=True)
+        if data is None:
+            print("no nav button", flush=True)
+            return
+        ans = await client(GetBotCallbackAnswerRequest(peer=entity, msg_id=card.id, data=data))
+        print("ANSWER message=", getattr(ans, "message", None), "alert=", getattr(ans, "alert", None), "url=", getattr(ans, "url", None), flush=True)
+        await asyncio.sleep(3)
+        card2 = await client.get_messages(entity, ids=card.id)
+        rows = []
+        if card2 and card2.reply_markup:
+            for row in card2.reply_markup.rows:
+                rows.append([b.text for b in row.buttons][:6])
+        print("CARD NOW", rows[:2], flush=True)
     finally:
         await client.disconnect()
 
