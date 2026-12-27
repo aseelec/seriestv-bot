@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import html as _html
+import json
 import logging
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Optional, Protocol
 
 import aiohttp
@@ -26,6 +27,24 @@ import aiohttp
 log = logging.getLogger("ads")
 
 CAPTION_LIMIT = 1024   # Telegram photo caption limit
+
+# Summary of the last call to the Adexium bid endpoint, so /stats and the logs
+# can show exactly what came back (status, size, verdict, time).
+_LAST_HTTP: dict[str, object] = {}
+
+
+def _note(verdict: str) -> None:
+    _LAST_HTTP["verdict"] = verdict
+
+
+def last_adexium_response() -> str:
+    """One line about the most recent Adexium call, or "" when none yet."""
+    if not _LAST_HTTP:
+        return ""
+    return (
+        f"HTTP {_LAST_HTTP.get('status')} · {_LAST_HTTP.get('bytes')} بايت · "
+        f"{_LAST_HTTP.get('verdict', '—')} · {_LAST_HTTP.get('at', '')}"
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -189,24 +208,44 @@ async def fetch_adexium(
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             timeout=aiohttp.ClientTimeout(total=cfg.timeout),
         ) as resp:
+            raw_body = await resp.read()
+            _LAST_HTTP.clear()
+            _LAST_HTTP.update(
+                status=int(resp.status),
+                bytes=len(raw_body),
+                verdict="—",
+                at=datetime.now(timezone.utc).strftime("%H:%M:%S"),
+            )
+            log.info("adexium: http=%s bytes=%d", resp.status, len(raw_body))
             if resp.status == 404:
+                _note("wid غير معروف (404)")
                 log.error("adexium: unknown wid (404) - check ADEXIUM_WID")
                 return None
             if resp.status != 200:
-                log.warning("adexium: HTTP %s", resp.status)
+                _note(f"HTTP {resp.status}")
+                log.warning(
+                    "adexium: HTTP %s body=%s",
+                    resp.status,
+                    raw_body[:200].decode("utf-8", "replace"),
+                )
                 return None
-            data = await resp.json(content_type=None)
+            try:
+                data = json.loads(raw_body.decode("utf-8", "replace") or "null")
+            except ValueError:
+                _note("الرد ليس JSON")
+                log.warning("adexium: response was not JSON")
+                return None
     except asyncio.TimeoutError:
+        _note("مهلة")
         log.warning("adexium: timeout after %.1fs", cfg.timeout)
         return None
     except aiohttp.ClientError as exc:
+        _note(f"خطأ اتصال: {exc}"[:120])
         log.warning("adexium: request failed: %s", exc)
-        return None
-    except ValueError:
-        log.warning("adexium: response was not JSON")
         return None
 
     if not isinstance(data, list) or not data:
+        _note("بدون إعلان (قائمة فاضية)")
         log.info("adexium: no ad (empty list)")
         return None
 
@@ -216,9 +255,11 @@ async def fetch_adexium(
     text = _html.escape(str(item.get("text") or "")).strip()
     click_url = str(item.get("clickUrl") or "")
     if not text or not click_url:
+        _note("إعلان ناقص")
         log.warning("adexium: incomplete ad payload, skipped")
         return None
 
+    _note("إعلان")
     return Ad(
         network="adexium",
         text=text,

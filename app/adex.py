@@ -17,7 +17,7 @@ from typing import Optional
 import aiohttp
 
 from .ads_aiogram import AiogramAds
-from .ads_core import Ad, AdRequester, AdsConfig
+from .ads_core import Ad, AdRequester, AdsConfig, last_adexium_response
 
 log = logging.getLogger("ads")
 
@@ -64,6 +64,12 @@ async def show_ad(state, user) -> Optional[Ad]:
         await _bump(state, "adex_fail")
         await _record_error(state, exc)
         return None
+    try:
+        summary = last_adexium_response()
+        if summary:
+            await state.db.set_setting("adex_last", summary)
+    except Exception:  # noqa: BLE001 - diagnostics never block an ad
+        pass
     if ad is None:
         await _bump(state, "adex_noad")
     elif ad.network == "adsun":
