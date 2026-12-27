@@ -45,18 +45,23 @@ async def main():
             if m.reply_markup:
                 card = m
                 break
-        print("START", card.id if card else None, dump(card), flush=True)
-        for i in range(3):
-            if card is None:
+        print("START", card.id, (card.text or "")[:80].replace("\n", " "), dump(card), flush=True)
+        await card.click(text="التالي")
+        await asyncio.sleep(8)
+        for m in await client.get_messages(entity, limit=5):
+            print("MSG", m.id, "| text:", (m.text or "")[:100].replace("\n", " "), "| buttons:", dump(m), flush=True)
+        # try again on the newest button message
+        newest = None
+        for m in await client.get_messages(entity, limit=5):
+            if m.reply_markup:
+                newest = m
                 break
-            try:
-                await card.click(text="التالي")
-                print("clicked", i, flush=True)
-            except Exception as exc:  # noqa: BLE001
-                print("click error", type(exc).__name__, str(exc)[:120], flush=True)
+        if newest is not None:
+            await newest.click(text="التالي")
             await asyncio.sleep(8)
-            for m in await client.get_messages(entity, limit=3):
-                print("after", i, "MSG", m.id, dump(m), flush=True)
+            print("--second click--", flush=True)
+            for m in await client.get_messages(entity, limit=5):
+                print("MSG", m.id, "| text:", (m.text or "")[:100].replace("\n", " "), "| buttons:", dump(m), flush=True)
     finally:
         await client.disconnect()
 
