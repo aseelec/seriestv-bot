@@ -30,7 +30,6 @@ def render_get_env(key: str) -> str:
 
 
 def buttons(msg):
-    """[(text, data)] of a message's inline keyboard."""
     out = []
     rm = getattr(msg, "reply_markup", None)
     rows = getattr(rm, "rows", None) or []
@@ -49,7 +48,8 @@ def texts(msg):
 
 
 def data_for(msg, want):
-    """data of the button whose text is want (exact) or contains it."""
+    if msg is None:
+        return None
     for t, d in buttons(msg):
         if t.strip() == want and d:
             return d
@@ -60,6 +60,8 @@ def data_for(msg, want):
 
 
 def quality_label(msg, want: str):
+    if msg is None:
+        return None, None
     for t, d in buttons(msg):
         m = QNUM.search(t)
         if not m or not d:
@@ -73,7 +75,6 @@ def quality_label(msg, want: str):
 
 
 async def press(client, entity, msg_id, data):
-    """Send the callback straight (msg.click by text silently misses these)."""
     try:
         await client(GetBotCallbackAnswerRequest(peer=entity, msg_id=msg_id, data=data))
     except Exception as exc:  # noqa: BLE001
@@ -92,6 +93,8 @@ async def main() -> None:
     fwd_gap = int(os.environ.get("FWD_GAP") or "10")
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
+    collected = []
+    entity = None
     try:
         me = await client.get_me()
         print("logged in as", me.username, me.id, "qualities", quals, flush=True)
@@ -110,16 +113,14 @@ async def main() -> None:
         print("page starts with", texts(card)[:5], flush=True)
         done = 0
         failed = []
-        collected = []
         processed = 0
         stop = False
         for ep in range(first_ep, last_ep - 1, -1):
             if stop:
                 break
-            # 1) ابحث عن الحلقة في الصفحة الحالية، أو تنقّل «التالي»
             found = False
             for _ in range(8):
-                if str(ep) in texts(card):
+                if card is not None and str(ep) in texts(card):
                     found = True
                     break
                 nd = data_for(card, "التالي")
@@ -134,21 +135,21 @@ async def main() -> None:
                 if processed >= max_items:
                     stop = True
                 continue
-            # 2) افتح الحلقة
             ep_data = data_for(card, str(ep))
-            page = await press(client, entity, card.id, ep_data)
-            if not quality_label(page, quals[0])[1] and not quality_label(page, "720")[1]:
-                # ربما قائمة الجودات في رسالة جديدة
+            card_id = card.id
+            page = await press(client, entity, card_id, ep_data)
+            if not quality_label(page, "720")[1]:
                 for m in await client.get_messages(entity, limit=3):
                     if quality_label(m, "720")[1]:
                         page = m
                         break
-            # 3) الجودات الثلاث من نفس الشاشة
             for want in quals:
                 if stop:
                     break
                 ok = False
                 for _ in range(2):
+                    if page is None:
+                        break
                     label, qd = quality_label(page, want)
                     if not qd:
                         break
@@ -186,22 +187,27 @@ async def main() -> None:
                     failed.append(f"{ep}:{want}")
                 processed += 1
                 await asyncio.sleep(spacing)
-                page = await client.get_messages(entity, ids=page.id)
+                try:
+                    page = await client.get_messages(entity, ids=page.id) if page is not None else None
+                except Exception:  # noqa: BLE001
+                    page = None
                 if processed >= max_items:
                     stop = True
-            # 4) رجوع لشاشة الحلقات
             bd = data_for(page, "الحلقات")
-            if bd:
-                card = await press(client, entity, page.id, bd)
-            else:
+            if not bd:
                 for m in await client.get_messages(entity, limit=4):
                     bd = data_for(m, "الحلقات")
                     if bd:
-                        card = await press(client, entity, m.id, bd)
+                        page = m
                         break
-            print("back to list:", texts(card)[:4], flush=True)
+            if bd:
+                card = await press(client, entity, page.id, bd)
+            else:
+                card = await client.get_messages(entity, ids=card_id)
+            print("back to list:", texts(card)[:4] if card else None, flush=True)
             await asyncio.sleep(4)
         print("PICKS done=", done, "failed=", failed, "collected=", len(collected), flush=True)
+    finally:
         for ep, label, mid in collected:
             try:
                 m = await client.get_messages(entity, ids=mid)
@@ -221,7 +227,6 @@ async def main() -> None:
                 print("fwd failed ep", ep, type(exc).__name__, str(exc)[:80], flush=True)
             await asyncio.sleep(fwd_gap)
         print("FINISHED forwarded=", len(collected), flush=True)
-    finally:
         await client.disconnect()
 
 
