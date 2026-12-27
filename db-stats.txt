@@ -1,40 +1,41 @@
 Unable to find image 'postgres:18-alpine' locally
 18-alpine: Pulling from library/postgres
-574c1d5ba9b8: Pulling fs layer
 d4ce4616af0f: Pulling fs layer
-825740e4b121: Pulling fs layer
 1de743a9c557: Pulling fs layer
-a7a378b9e450: Pulling fs layer
+574c1d5ba9b8: Pulling fs layer
 bc1158b21424: Pulling fs layer
 da0a1c98e295: Pulling fs layer
+825740e4b121: Pulling fs layer
+a7a378b9e450: Pulling fs layer
 ad69d16e9605: Pulling fs layer
-825740e4b121: Download complete
-a7a378b9e450: Download complete
+ad69d16e9605: Download complete
 574c1d5ba9b8: Download complete
 d4ce4616af0f: Download complete
-ad69d16e9605: Download complete
+825740e4b121: Download complete
+a7a378b9e450: Download complete
+cf0f29fe9c17: Download complete
 bc1158b21424: Download complete
 da0a1c98e295: Download complete
-cf0f29fe9c17: Download complete
 0537327d5682: Download complete
 574c1d5ba9b8: Pull complete
-ad69d16e9605: Pull complete
 bc1158b21424: Pull complete
 da0a1c98e295: Pull complete
+ad69d16e9605: Pull complete
 1de743a9c557: Download complete
-1de743a9c557: Pull complete
+d4ce4616af0f: Pull complete
 825740e4b121: Pull complete
 a7a378b9e450: Pull complete
-d4ce4616af0f: Pull complete
+1de743a9c557: Pull complete
 Digest: sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 Status: Downloaded newer image for postgres:18-alpine
-ad_tokens total=3272
-ad_tokens used=2655
+ad_tokens total=3277
+ad_tokens used=2660
 ad_tokens new=617
-ad_tokens distinct users=1548
-ad_tokens used distinct users=1274
-tokens since 00:00Z=3272
-tokens used since 00:00Z=2655
-deliveries today=2686
+ad_tokens distinct users=1550
+ad_tokens used distinct users=1276
+tokens since 00:00Z=3277
+tokens used since 00:00Z=2660
+deliveries today=2691
 users total=15538
-last 5 tokens: 8534159345 new 2026-12-27T06:58:45+00:00 | 833255241 new 2026-12-27T06:58:36+00:00 | 833255241 used 2026-12-27T06:57:41+00:00 | 7368691536 used 2026-12-27T06:57:25+00:00 | 1739793811 used 2026-12-27T06:55:44+00:00
+last 5 tokens: 5093529312 new 2026-12-27T07:03:26+00:00 | 8534159345 used 2026-12-27T07:03:21+00:00 | 9030838769 used 2026-12-27T07:00:51+00:00 | 8707414991 used 2026-12-27T06:58:54+00:00 | 8534159345 used 2026-12-27T06:58:45+00:00
+adex adex_noad=1
