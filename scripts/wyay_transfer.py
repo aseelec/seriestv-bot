@@ -84,12 +84,24 @@ async def press(client, entity, msg_id, data):
 
 
 async def fresh_card(client, entity, series):
-    """رسالة /start جديدة لما البطاقة تختفي."""
+    """A new /start message, for when the list card disappears."""
     await client.send_message(entity, "/start " + series)
     await asyncio.sleep(5)
     for m in await client.get_messages(entity, limit=4):
         if buttons(m):
             return m
+    return None
+
+
+async def wait_video(client, entity, marker: int):
+    for _ in range(12):
+        await asyncio.sleep(4)
+        for m in await client.get_messages(entity, limit=6):
+            if m.id <= marker:
+                continue
+            f = getattr(m, "file", None)
+            if f and (f.mime_type or "").startswith("video"):
+                return m
     return None
 
 
@@ -105,6 +117,7 @@ async def main() -> None:
     await client.connect()
     collected = []
     entity = None
+    bot = None
     try:
         me = await client.get_me()
         print("logged in as", me.username, me.id, "qualities", quals, flush=True)
@@ -123,7 +136,7 @@ async def main() -> None:
             if stop:
                 break
             found = False
-            for attempt in range(10):
+            for _attempt in range(10):
                 if card is not None and str(ep) in texts(card):
                     found = True
                     break
@@ -132,7 +145,6 @@ async def main() -> None:
                     card = await press(client, entity, card.id, nd)
                     print("next page ->", texts(card)[:3], flush=True)
                     continue
-                # البطاقة اختفت أو ما فيها «التالي»: افتح واحدة جديدة
                 card = await fresh_card(client, entity, series)
                 print("fresh card ->", texts(card)[:3] if card else None, flush=True)
                 if card is None:
@@ -162,11 +174,7 @@ async def main() -> None:
                     label, qd = quality_label(page, want)
                     if not qd:
                         break
-                    try:
-                        marker = page.id
-祖 = None
-                    except Exception:  # noqa: BLE001
-                        break
+                    marker = page.id
                     try:
                         await client(GetBotCallbackAnswerRequest(peer=entity, msg_id=page.id, data=qd))
                     except FloodWaitError as e:
@@ -176,19 +184,8 @@ async def main() -> None:
                         continue
                     except Exception as exc:  # noqa: BLE001
                         print("quality press error:", type(exc).__name__, str(exc)[:80], flush=True)
-                    vid = None
-                    for _i in range(12):
-                        await asyncio.sleep(4)
-                        for m in await client.get_messages(entity, limit=6):
-                            if m.id <= marker:
-                                continue
-                            f = getattr(m, "file", None)
-                            if f and (f.mime_type or "").startswith("video"):
-                                vid = m
-                                break
-                        if vid:
-                            break
-                    if vid:
+                    vid = await wait_video(client, entity, marker)
+                    if vid is not None:
                         collected.append((ep, label, vid.id))
                         print("GOT ep", ep, label, "->", vid.id, flush=True)
                         ok = True
@@ -213,10 +210,7 @@ async def main() -> None:
                     if bd:
                         page = m
                         break
-            if bd:
-                card = await press(client, entity, page.id, bd)
-            else:
-                card = None
+            card = await press(client, entity, page.id, bd) if bd else None
             print("back to list:", texts(card)[:4] if card else None, flush=True)
             await asyncio.sleep(4)
         print("PICKS done=", done, "failed=", failed, "collected=", len(collected), flush=True)
