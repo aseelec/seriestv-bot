@@ -16,7 +16,6 @@ from aiogram.types import (
     Message,
 )
 
-from .. import adflow
 from ..delivery import deliver_episode
 from ..state import AppState
 from ..utils import chunk
@@ -62,8 +61,6 @@ WELCOME_EMPTY = WELCOME_TEXT + "\n\n⏳ ما في مسلسلات متاحة حا
 
 SUPPORT_BUTTON_TEXT = "📞 تواصل مع الدعم"
 
-AD_BUTTON_TEXT = "▶️ شاهد إعلان وتصلك الحلقة تلقائيًا"
-
 MORE_BUTTON_TEXT = "⬅️ المزيد"
 
 
@@ -98,30 +95,6 @@ def _quality_screen(episode: dict, qualities: list[dict]) -> tuple[str, InlineKe
         ]
     )
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-def _ad_gate_screen(episode: dict, token: str) -> tuple[str, InlineKeyboardMarkup]:
-    """The screen that stands between a user and the episode while ads are on."""
-    title = html.escape(str(episode.get("series_title") or ""))
-    number = episode["episode_number"]
-    quality = str(episode.get("quality") or "").strip()
-    quality_line = f"\n🎞 <b>الجودة: {html.escape(quality)}</b>" if quality else ""
-    text = (
-        f"🎬 <b>{title}</b>\n\n"
-        f"📺 الحلقة <b>{number}</b>"
-        f"{quality_line}\n\n"
-        "<blockquote>📢 شاهد إعلان قصير في الأسفل وستصلك الحلقة على الفور</blockquote>"
-    )
-    keyboard = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=AD_BUTTON_TEXT, url=adflow.ad_link(token)
-                )
-            ]
-        ]
-    )
-    return text, keyboard
 
 
 async def _series_screen(
@@ -284,32 +257,6 @@ def build_user_router(state: AppState) -> Router:
             photo=photo,
         )
 
-    async def send_ad_gate(
-        message: Message, user_id: int, episode: dict, screen_msg_id: int | None = None
-    ) -> None:
-        """Offer the rewarded ad instead of the episode, and drop the quality screen
-        the user just tapped."""
-        token = await adflow.create_token(
-            state, user_id, int(episode["id"]), screen_msg_id=None
-        )
-        text, keyboard = _ad_gate_screen(episode, token)
-        try:
-            sent = await message.answer(
-                text, reply_markup=keyboard, link_preview_options=NO_PREVIEW
-            )
-        except TelegramAPIError as exc:
-            log.info("could not send ad gate to chat %s: %s", message.chat.id, exc)
-            return
-        try:
-            await adflow.set_gate_message(state, token, sent.message_id)
-        except Exception:  # noqa: BLE001 - cleanup is best effort
-            log.info("could not remember ad gate message for token")
-        if screen_msg_id:
-            try:
-                await state.bot.delete_message(chat_id=message.chat.id, message_id=int(screen_msg_id))
-            except Exception:  # noqa: BLE001 - already gone is fine
-                pass
-
     async def deliver_from_callback(callback: CallbackQuery, episode: dict) -> None:
         if callback.from_user is None or not isinstance(callback.message, Message):
             await _safe_answer(callback)
@@ -323,15 +270,6 @@ def build_user_router(state: AppState) -> Router:
         state.recent_deliveries[key] = now
         if len(state.recent_deliveries) > 5000:
             state.recent_deliveries.clear()
-
-        if state.settings.ad_gate:
-            # Ads are on: the episode waits behind a rewarded ad, and the Mini
-            # App's one-time token comes back to /ad/done or /ad/skip.
-            await _safe_answer(callback)
-            await send_ad_gate(
-                callback.message, user_id, episode, screen_msg_id=callback.message.message_id
-            )
-            return
 
         await _safe_answer(callback)
         try:
