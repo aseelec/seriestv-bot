@@ -17,11 +17,27 @@ def _photo_id(message: Message) -> str | None:
     return None
 
 
+def _cmd_name(message: Message) -> str:
+    text = (message.text or message.caption or "").strip()
+    if not text:
+        return ""
+    first = text.split()[0]
+    return first.split("@")[0].lower()
+
+
+async def _is_setstartpic(message: Message) -> bool:
+    return _cmd_name(message) == "/setstartpic"
+
+
+async def _is_setposter(message: Message) -> bool:
+    return _cmd_name(message) == "/setposter"
+
+
 def build_posters_router(state: AppState) -> Router:
     router = Router(name="posters")
     router.message.filter(IsAdmin(state.settings.admin_ids))
 
-    @router.message(Command("setstartpic"))
+    @router.message(_is_setstartpic)
     async def set_start_pic(message: Message) -> None:
         file_id = _photo_id(message)
         if not file_id:
@@ -30,9 +46,9 @@ def build_posters_router(state: AppState) -> Router:
         await state.db.set_setting("start_photo", file_id)
         await message.answer("تم حفظ صورة /start ✅")
 
-    @router.message(Command("setposter"))
+    @router.message(_is_setposter)
     async def set_series_poster(message: Message) -> None:
-        parts = (message.text or "").split()
+        parts = ((message.text or message.caption or "").strip()).split()
         if len(parts) < 2 or not parts[1].isdigit():
             await message.answer("الاستخدام: /setposter رقم_المسلسل رادًا على صورة")
             return
