@@ -51,33 +51,27 @@ def pick_quality(texts, want: str):
     return None
 
 
-async def fresh_card(client, entity, series):
-    await client.send_message(entity, "/start " + series)
-    await asyncio.sleep(5)
-    for m in await client.get_messages(entity, limit=6):
-        if any(NEXT in t for t in button_texts(m)):
+async def search_recent_for_ep(client, entity, ep: str, limit: int = 25):
+    """Any recent card in the chat whose buttons include this episode number."""
+    for m in await client.get_messages(entity, limit=limit):
+        texts = button_texts(m)
+        if ep in texts:
             return m
     return None
 
 
-async def newest_with_buttons(client, entity, after_id: int):
-    """The newest message that carries buttons: a page change can arrive as a
-    new message or as an edit of the old one."""
-    candidates = []
+async def fresh_card(client, entity, series):
+    await client.send_message(entity, "/start " + series)
+    await asyncio.sleep(5)
     for m in await client.get_messages(entity, limit=6):
         if button_texts(m):
-            candidates.append(m)
-    if not candidates:
-        return None
-    newest = max(candidates, key=lambda m: m.id)
-    if newest.id < after_id:
-        return await client.get_messages(entity, ids=after_id)
-    return newest
+            return m
+    return None
 
 
 async def find_episode_msg(client, entity, start_msg, ep: str):
     msg = start_msg
-    for _ in range(10):
+    for _ in range(8):
         if ep in button_texts(msg):
             return msg
         if not any(NEXT in t for t in button_texts(msg)):
@@ -87,22 +81,29 @@ async def find_episode_msg(client, entity, start_msg, ep: str):
         except Exception as exc:  # noqa: BLE001
             print("next click failed:", type(exc).__name__, str(exc)[:80], flush=True)
             return None
-        await asyncio.sleep(3)
-        nxt = await newest_with_buttons(client, entity, msg.id)
-        if nxt is None:
+        await asyncio.sleep(4)
+        newest = None
+        for m in await client.get_messages(entity, limit=5):
+            if button_texts(m):
+                newest = m
+                break
+        if newest is None:
             return None
-        msg = nxt
+        msg = newest
     return msg if ep in button_texts(msg) else None
 
 
 async def open_episode(client, entity, series, ep: int):
-    """One /start per episode; returns the quality keyboard message."""
-    card = await fresh_card(client, entity, series)
-    if not card:
-        print("ep", ep, "no card", flush=True)
-        return None
-    emsg = await find_episode_msg(client, entity, card, str(ep))
-    if not emsg:
+    """Find the episode button: first in the cards already in the chat (Wyay
+    keeps older episode pages there), then by paging with Next."""
+    emsg = await search_recent_for_ep(client, entity, str(ep))
+    if emsg is None:
+        card = await fresh_card(client, entity, series)
+        if card is None:
+            print("ep", ep, "no card", flush=True)
+            return None
+        emsg = await find_episode_msg(client, entity, card, str(ep))
+    if emsg is None:
         print("ep", ep, "not found", flush=True)
         return None
     await emsg.click(text=str(ep))
