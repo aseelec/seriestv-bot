@@ -62,7 +62,6 @@ async def find_card_with_ep(client, entity, ep: str, tries: int = 14, wait: int 
 
 
 async def back_to_episodes(client, entity) -> None:
-    """Wyay's quality screen has a «الحلقات» button: press it to get the list back."""
     for _ in range(8):
         for m in await client.get_messages(entity, limit=6):
             if any(BACK in t for t in button_texts(m)):
@@ -126,7 +125,7 @@ async def main() -> None:
     first_ep = (os.environ.get("FIRST_EP") or "").strip()
     last_ep = (os.environ.get("LAST_EP") or first_ep).strip()
     quals = [q.strip() for q in (os.environ.get("QUALITIES") or "4xx,720,1080").split(",") if q.strip()]
-    spacing = int(os.environ.get("SPACING") or "10")
+    spacing = int(os.environ.get("SPACING") or "8")
     max_items = int(os.environ.get("MAX_ITEMS") or "24")
     fwd_gap = int(os.environ.get("FWD_GAP") or "10")
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
@@ -146,16 +145,19 @@ async def main() -> None:
         for ep in range(int(first_ep), int(last_ep) - 1, -1):
             if stop:
                 break
+            qmsg = await open_episode(client, entity, ep)
+            if qmsg is None:
+                failed.extend(f"{ep}:{w}" for w in quals)
+                processed += len(quals)
+                if processed >= max_items:
+                    stop = True
+                continue
             for want in quals:
                 if stop:
                     break
                 ok = False
-                qmsg = None
                 for attempt in range(3):
                     try:
-                        qmsg = await open_episode(client, entity, ep)
-                        if qmsg is None:
-                            break
                         mid, label = await pick_quality_video(client, entity, qmsg, ep, want)
                         if mid is not None:
                             collected.append((ep, label, mid))
@@ -167,19 +169,19 @@ async def main() -> None:
                         await asyncio.sleep(wait)
                     except Exception as exc:  # noqa: BLE001
                         print("ep", ep, want, "error:", type(exc).__name__, str(exc)[:100], flush=True)
-                    await asyncio.sleep(4)
+                    await asyncio.sleep(3)
                 if ok:
                     done += 1
                 else:
                     failed.append(f"{ep}:{want}")
-                # الرجوع لقائمة الحلقات بعد كل جودة
-                await back_to_episodes(client, entity)
                 processed += 1
                 await asyncio.sleep(spacing)
-                if processed >= max_items:
-                    print("REST: stopping picks after", processed, "items", flush=True)
-                    stop = True
-                    break
+            # رجوع واحد بعد الثلاث جودات
+            await back_to_episodes(client, entity)
+            await asyncio.sleep(4)
+            if processed >= max_items:
+                print("REST: stopping picks after", processed, "items", flush=True)
+                stop = True
         print("PICKS done=", done, "failed=", failed, "collected=", len(collected), flush=True)
         for ep, label, mid in collected:
             try:
