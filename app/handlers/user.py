@@ -11,6 +11,7 @@ from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InputMediaPhoto,
     LinkPreviewOptions,
     Message,
 )
@@ -162,20 +163,49 @@ async def _show_list_screen(
     keyboard: InlineKeyboardMarkup | None,
     photo: str | None = None,
 ) -> None:
-    """Show the next list screen, whether the message on screen is text or a photo.
+    """Turn the message the user tapped into the next screen, in place.
 
-    A photo message carries no text, so it cannot be edited into a text screen:
-    it is removed and a fresh screen is sent instead. Any other edit failure
-    falls back to the same route, so a button tap never leaves the chat stuck.
+    A photo screen keeps its single message: editing the media and caption swaps
+    the picture and the buttons without deleting anything, so the chat does not
+    fill up with old screens. Only when the shape cannot be edited (no banner to
+    show on a photo screen) is the message replaced.
     """
     message = callback.message
     if not isinstance(message, Message):
         return
     chat_id = message.chat.id
-    if message.photo:
-        await state.delete_list_message(chat_id, message.message_id)
-        await state.send_list_message(chat_id, text, reply_markup=keyboard, photo=photo)
+
+    if photo:
+        try:
+            await message.edit_media(
+                InputMediaPhoto(media=photo, caption=text),
+                reply_markup=keyboard,
+            )
+        except TelegramBadRequest as exc:
+            reason = str(exc).lower()
+            if "message is not modified" in reason:
+                pass
+            else:
+                log.info("edit_media failed chat=%s: %s", chat_id, exc)
+                await message.answer_photo(
+                    photo, caption=text, reply_markup=keyboard
+                )
+                await state.delete_list_message(chat_id, message.message_id)
+                return
+        except TelegramAPIError as exc:
+            log.info("edit_media failed chat=%s: %s", chat_id, exc)
+            await message.answer_photo(photo, caption=text, reply_markup=keyboard)
+            await state.delete_list_message(chat_id, message.message_id)
+            return
+        await state.adopt_list_message(chat_id, message.message_id)
         return
+
+    if message.photo:
+        # A photo message cannot become plain text: replace it once.
+        await message.answer(text, reply_markup=keyboard, link_preview_options=NO_PREVIEW)
+        await state.delete_list_message(chat_id, message.message_id)
+        return
+
     try:
         await message.edit_text(
             text,
@@ -187,17 +217,14 @@ async def _show_list_screen(
         if "message is not modified" in reason:
             pass
         else:
-            # Gone, uneditable or a photo screen: send a fresh list message.
-            log.info("edit failed chat=%s, resending screen: %s", chat_id, exc)
+            log.info("edit_text failed chat=%s: %s", chat_id, exc)
+            await message.answer(text, reply_markup=keyboard, link_preview_options=NO_PREVIEW)
             await state.delete_list_message(chat_id, message.message_id)
-            await state.send_list_message(
-                chat_id, text, reply_markup=keyboard, photo=photo
-            )
             return
     except TelegramAPIError as exc:
-        log.info("could not edit list screen chat=%s: %s", chat_id, exc)
+        log.info("edit_text failed chat=%s: %s", chat_id, exc)
+        await message.answer(text, reply_markup=keyboard, link_preview_options=NO_PREVIEW)
         await state.delete_list_message(chat_id, message.message_id)
-        await state.send_list_message(chat_id, text, reply_markup=keyboard, photo=photo)
         return
     await state.adopt_list_message(chat_id, message.message_id)
 
@@ -422,7 +449,13 @@ def build_user_router(state: AppState) -> Router:
         if len(qualities) > 1:
             await _safe_answer(callback)
             text, keyboard = _quality_screen(episode, qualities)
-            await _show_list_screen(state, callback, text, keyboard)
+            await _show_list_screen(
+                state,
+                callback,
+                text,
+                keyboard,
+                photo=await series_poster(int(episode["series_id"])),
+            )
             return
 
         await deliver_from_callback(callback, qualities[0])
