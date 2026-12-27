@@ -34,21 +34,36 @@ def dump(msg):
 
 async def main():
     series = os.environ.get("SERIES_ID") or "hob-aswad"
-    ep = os.environ.get("EP") or "30"
     client = TelegramClient(StringSession(render_get_env("TG_SESSION")), API_ID, API_HASH)
     await client.connect()
     try:
         entity = await client.get_entity(WYAY)
         await client.send_message(entity, "/start " + series)
-        await asyncio.sleep(5)
-        print("-- after /start --", flush=True)
-        for m in await client.get_messages(entity, limit=3):
-            print("MSG", m.id, "|", (m.text or "")[:80].replace("\n", " "), "|", dump(m), flush=True)
-        await client.send_message(entity, ep)
-        await asyncio.sleep(6)
-        print("-- after sending", ep, "--", flush=True)
-        for m in await client.get_messages(entity, limit=4):
-            print("MSG", m.id, "|", (m.text or "")[:120].replace("\n", " "), "|", dump(m), flush=True)
+        card = None
+        for _ in range(12):
+            await asyncio.sleep(0.7)
+            msgs = await client.get_messages(entity, limit=3)
+            for m in msgs:
+                if m.reply_markup:
+                    card = m
+                    break
+            if card is not None:
+                break
+        if card is None:
+            print("no card", flush=True)
+            return
+        print("CARD", card.id, dump(card)[0], flush=True)
+        await card.click(text="التالي")
+        print("clicked immediately", flush=True)
+        for i in range(4):
+            await asyncio.sleep(2)
+            got = None
+            for m in await client.get_messages(entity, limit=3):
+                if m.reply_markup:
+                    got = m
+                    break
+            if got is not None:
+                print("AFTER", i, got.id, dump(got)[0], flush=True)
     finally:
         await client.disconnect()
 
