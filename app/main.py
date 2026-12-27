@@ -56,9 +56,9 @@ def build_dispatcher(state: AppState) -> Dispatcher:
     dp.message.outer_middleware(private_only)
     dp.callback_query.outer_middleware(private_only)
     dp.include_router(build_support_router(state))
+    dp.include_router(build_posters_router(state))
     dp.include_router(build_admin_tag_router(state))
     dp.include_router(build_admin_router(state))
-    dp.include_router(build_posters_router(state))
     dp.include_router(build_user_router(state))
     dp.include_router(build_channel_router(state))
     return dp
