@@ -59,7 +59,7 @@ class AdsConfig:
         language: str = "ar",
         timeout: float = 3.0,
         min_gap_seconds: int = 180,
-        max_ads_per_day: int = 8,
+        max_ads_per_day: int = 0,
         adsun_url: Optional[str] = None,
         adexium_url: Optional[str] = None,
     ) -> None:
@@ -69,6 +69,7 @@ class AdsConfig:
         self.language = os.environ.get("ADS_LANGUAGE", language)
         self.timeout = float(os.environ.get("ADS_TIMEOUT", timeout))
         self.min_gap_seconds = int(os.environ.get("ADS_MIN_GAP_SECONDS", min_gap_seconds))
+        # 0 = no daily cap per user (set ADS_MAX_PER_DAY to bring a cap back).
         self.max_ads_per_day = int(os.environ.get("ADS_MAX_PER_DAY", max_ads_per_day))
         self.adsun_url = os.environ.get("ADSUN_API_URL", adsun_url or "https://api.adsun.io/advbot")
         self.adexium_url = os.environ.get(
@@ -271,7 +272,7 @@ async def fetch_adexium(
 
 
 # --------------------------------------------------------------------------- #
-# Cooldown: per-user gap + daily cap, kept in process memory.
+# Cooldown: per-user gap + optional daily cap, kept in process memory.
 # --------------------------------------------------------------------------- #
 class CooldownStore(Protocol):
     async def allowed(self, user_id: int) -> bool: ...
@@ -279,9 +280,9 @@ class CooldownStore(Protocol):
 
 
 class MemoryCooldown:
-    """Per-user gap + daily cap, kept in process memory."""
+    """Per-user gap + optional daily cap (0 = no cap), kept in process memory."""
 
-    def __init__(self, min_gap_seconds: int = 180, max_ads_per_day: int = 8) -> None:
+    def __init__(self, min_gap_seconds: int = 180, max_ads_per_day: int = 0) -> None:
         self.min_gap_seconds = min_gap_seconds
         self.max_ads_per_day = max_ads_per_day
         self._last_shown: dict[int, float] = {}
@@ -292,6 +293,8 @@ class MemoryCooldown:
         last = self._last_shown.get(user_id)
         if last is not None and now - last < self.min_gap_seconds:
             return False
+        if self.max_ads_per_day <= 0:
+            return True
         today = date.today().isoformat()
         day, count = self._day_count.get(user_id, (today, 0))
         if day != today:
