@@ -14,6 +14,15 @@ ENDPOINTS = (
 )
 
 
+async def _bump(state, key: str) -> None:
+    """عدّاد بسيط في جدول settings: adex_shown / adex_noad / adex_fail."""
+    try:
+        cur = await state.db.get_setting(key)
+        await state.db.set_setting(key, str(int(cur or 0) + 1))
+    except Exception:  # noqa: BLE001
+        log.exception("adex counter bump failed key=%s", key)
+
+
 def _pick_ad(data) -> dict | None:
     item = None
     if isinstance(data, list):
@@ -73,6 +82,7 @@ async def send_adex_ad(
 ) -> None:
     ad = await _fetch_ad(user_id, language, is_premium, first_name)
     if not ad:
+        await _bump(state, "adex_noad")
         return
     try:
         button = InlineKeyboardButton(
@@ -85,8 +95,10 @@ async def send_adex_ad(
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]),
         )
         log.info("adex ad shown user=%s", user_id)
+        await _bump(state, "adex_shown")
     except Exception:  # noqa: BLE001
         log.exception("adex ad send failed user=%s", user_id)
+        await _bump(state, "adex_fail")
 
 
 async def send_adex_ad_by_id(state, user_id: int) -> None:
