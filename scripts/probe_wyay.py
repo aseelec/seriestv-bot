@@ -5,6 +5,7 @@ import urllib.request
 
 from telethon import TelegramClient
 from telethon.sessions import StringSession
+from telethon.tl.functions.messages import GetBotCallbackAnswerRequest
 
 API_ID = int(os.environ["TG_API_ID"].strip())
 API_HASH = os.environ["TG_API_HASH"].strip()
@@ -40,11 +41,20 @@ async def main():
         if card is None:
             print("no card", flush=True)
             return
-        print("markup type", type(card.reply_markup).__name__, flush=True)
+        data = None
         for row in card.reply_markup.rows:
             for b in row.buttons:
-                txt = getattr(b, "text", "")
-                print("BTN", repr(txt), "cls=", type(b).__name__, "dict=", {k: (str(v)[:40]) for k, v in vars(b).items()}, flush=True)
+                if "التالي" in b.text:
+                    data = b.type.data
+        print("card", card.id, "next data", data, flush=True)
+        ans = await client(GetBotCallbackAnswerRequest(peer=entity, msg_id=card.id, data=data))
+        print("ANSWER message=", getattr(ans, "message", None), "alert=", getattr(ans, "alert", None), "url=", getattr(ans, "url", None), flush=True)
+        await asyncio.sleep(3)
+        card2 = await client.get_messages(entity, ids=card.id)
+        first = []
+        if card2 and card2.reply_markup:
+            first = [b.text for b in card2.reply_markup.rows[0].buttons]
+        print("CARD NOW first row", first, flush=True)
     finally:
         await client.disconnect()
 
