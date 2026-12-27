@@ -25,6 +25,7 @@ jobs:
             psql "$DB" -Atc "select '\''deliveries today='\''||count(*) from deliveries where delivered_at >= '\''2026-12-26T00:00:00'\'';"
             psql "$DB" -Atc "select '\''users total='\''||count(*) from users;"
             psql "$DB" -Atc "select '\''last 5 tokens: '\''||coalesce(string_agg(t.user_id||'\'' '\''||t.status||'\'' '\''||t.created_at, '\'' | '\''),'\''none'\'') from (select user_id,status,created_at from ad_tokens order by created_at desc limit 5) t;"
+            psql "$DB" -Atc "select '\''adex '\''||key||'\''='\''||value from settings where key like '\''adex_%'\'' order by key;"
           ' > out.txt 2>&1
           cat out.txt
       - name: Post
