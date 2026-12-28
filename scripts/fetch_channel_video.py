@@ -42,11 +42,60 @@ async def find_file_id():
     raise SystemExit("no file_id found")
 
 
+def upload_github_release() -> str | None:
+    print("uploading to github release ...")
+    tok = os.environ.get("GITHUB_TOKEN")
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not tok or not repo:
+        print("github release: missing GITHUB_TOKEN/GITHUB_REPOSITORY")
+        return None
+    run_id = os.environ.get("GITHUB_RUN_ID", "0")
+    tag = f"media-s{SERIES_ID}-e{EPISODE_NUMBER}-q{QUALITY}"
+    name = f"ep{SERIES_ID}-{EPISODE_NUMBER}-{QUALITY}-{run_id}.mp4"
+    hdr = ["-H", f"Authorization: Bearer {tok}", "-H", "Accept: application/vnd.github+json"]
+    api = f"https://api.github.com/repos/{repo}/releases"
+    rel_id = None
+    r = subprocess.run(["curl", "-s", *hdr, f"{api}/tags/{tag}"], capture_output=True, text=True)
+    try:
+        rel_id = json.loads(r.stdout).get("id")
+    except Exception:
+        rel_id = None
+    if not rel_id:
+        r = subprocess.run(
+            ["curl", "-s", "-X", "POST", *hdr, "-d", json.dumps({"tag_name": tag, "name": tag}), api],
+            capture_output=True,
+            text=True,
+        )
+        print("github release create:", (r.stdout or "")[:200])
+        try:
+            rel_id = json.loads(r.stdout).get("id")
+        except Exception:
+            rel_id = None
+    if not rel_id:
+        return None
+    r = subprocess.run(
+        [
+            "curl", "-s", "-X", "POST", *hdr,
+            "-H", "Content-Type: application/octet-stream",
+            "--data-binary", f"@{OUT}",
+            f"https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets?name={name}",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    print("github release asset:", (r.stdout or "")[:300])
+    try:
+        return json.loads(r.stdout).get("browser_download_url")
+    except Exception:
+        return None
+
+
 def upload_temp_sh() -> str | None:
     print("uploading to temp.sh ...")
     r = subprocess.run(
         ["curl", "-s", "-A", UA, "--max-time", "1800", "-F", f"file=@{OUT}", "https://temp.sh/upload"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     out = (r.stdout or "").strip()
     print("temp.sh:", out[:400], r.stderr[-200:])
@@ -60,7 +109,8 @@ def upload_0x0() -> str | None:
     print("uploading to 0x0.st ...")
     r = subprocess.run(
         ["curl", "-s", "-A", UA, "--max-time", "1800", "-F", f"file=@{OUT}", "https://0x0.st"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     out = (r.stdout or "").strip()
     print("0x0.st:", out[:400], r.stderr[-200:])
@@ -73,7 +123,8 @@ def upload_fileio() -> str | None:
     print("uploading to file.io ...")
     r = subprocess.run(
         ["curl", "-s", "-A", UA, "--max-time", "1800", "-F", f"file=@{OUT}", "https://file.io"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     out = (r.stdout or "").strip()
     print("file.io:", out[:600])
@@ -93,7 +144,8 @@ def upload_litterbox_curl() -> str | None:
             "-F", f"fileToUpload=@{OUT}",
             "https://litterbox.catbox.moe/resources/internals/api.php",
         ],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     out = (r.stdout or "").strip()
     print("litterbox:", out[:300])
@@ -122,11 +174,12 @@ def main():
     pr = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries",
          "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", str(OUT)],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     print("probe:", pr.stdout[:800])
     url = None
-    for fn in (upload_temp_sh, upload_0x0, upload_fileio, upload_litterbox_curl):
+    for fn in (upload_github_release, upload_temp_sh, upload_0x0, upload_fileio, upload_litterbox_curl):
         try:
             url = fn()
         except Exception as e:
