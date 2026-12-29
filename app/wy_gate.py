@@ -16,11 +16,7 @@ from .delivery import deliver_episode
 
 WY_JOIN_URL = "https://t.me/wyayai?start=ref_7368691536"
 
-GATE_TEXT_1 = (
-    "الحلقة مقفولة 🔒\n\n"
-    "ادخل على بوت الدعم من الزر أدناه وابدأه (start) أو \"ابدأ البوت\" "
-    "وستصلك الحلقة فورًا ✅"
-)
+GATE_TEXT_1 = "اضغط \"انضم للبوت\" في الأسفل 👇 ومستصلك الحلقة فورًا ✅"
 JOIN_BUTTON = "انضم للبوت"
 GATE_TEXT_2 = "بعد انضمامك، تحقق من الزر أدناه لتصلك الحلقة"
 VERIFY_BUTTON = "تحقق من انضمامي"
@@ -42,7 +38,7 @@ def _verified_key(user_id: int) -> str:
 async def gate_enabled(state: Any) -> bool:
     try:
         return (await state.db.get_setting(_gate_key())) == "1"
-    except Exception:  # noqa: BLE001 - a missing setting never blocks delivery
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -79,7 +75,6 @@ def _verify_keyboard(episode_id: int) -> InlineKeyboardMarkup:
 
 
 async def show_gate(state: Any, user_id: int, message: Message, episode_id: int) -> None:
-    """Send the two gate messages (join button, then verify button)."""
     _started[int(user_id)] = time.monotonic()
     await message.answer(GATE_TEXT_1, reply_markup=_join_keyboard(), link_preview_options=NO_PREVIEW)
     await message.answer(
@@ -115,7 +110,6 @@ class WyGateMiddleware(BaseMiddleware):
                                 int(episode["series_id"]), int(episode["episode_number"])
                             )
                             if len(qualities) > 1:
-                                # Let the user pick the quality first; the q: tap is gated.
                                 return await handler(event, data)
                         try:
                             await event.answer()
