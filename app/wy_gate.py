@@ -25,6 +25,7 @@ JOIN_BUTTON = "انضم للبوت"
 GATE_TEXT_2 = "بعد انضمامك، تحقق من الزر أدناه لتصلك الحلقة"
 VERIFY_BUTTON = "تحقق من انضمامي"
 TOO_SOON = "ما لقينا انضمامك - اضغط زر انضم للبوت وتحقق مرة ثانية"
+WAIT_SECONDS = 15.0
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
@@ -128,8 +129,11 @@ class WyGateMiddleware(BaseMiddleware):
                 except ValueError:
                     return await handler(event, data)
                 try:
-                    blocked = await gate_enabled(self.state) and not await is_verified(
-                        self.state, event.from_user.id
+                    is_admin = event.from_user.id in self.state.settings.admin_ids
+                    blocked = (
+                        not is_admin
+                        and await gate_enabled(self.state)
+                        and not await is_verified(self.state, event.from_user.id)
                     )
                 except Exception:  # noqa: BLE001
                     blocked = False
@@ -185,13 +189,15 @@ def build_wy_gate_router(state: Any) -> Router:
             shown = await _get_int(state, "wycnt_shown")
             joins = await _get_int(state, "wycnt_join")
             verifies = await _get_int(state, "wycnt_verify")
-            failed = await _get_int(state, "wycnt_toosoon")
+            cheats = await _get_int(state, "wycnt_cheat")
+            early = await _get_int(state, "wycnt_toosoon")
             await message.answer(
                 "📊 إحصاءات شرط الانضمام:\n"
                 f"• مرات ظهور الشرط: {shown}\n"
-                f"• مرات الضغط على انضم للبوت: {joins}\n"
-                f"• مرات التحققات الناجحة: {verifies}\n"
-                f"• مرات التحققات الفاشلة: {failed}"
+                f"• ضغطوا «انضم للبوت»: {joins}\n"
+                f"• تحققوا ووصلتهم الحلقة: {verifies}\n"
+                f"• تحققوا بدون ضغط «انضم للبوت» (تحايل): {cheats}\n"
+                f"• ضغطوا «تحقق» قبل ضغط «انضم للبوت»: {early}"
             )
         else:
             await message.answer("استعمل /gate on أو /gate off أو /gate stats")
@@ -232,6 +238,15 @@ def build_wy_gate_router(state: Any) -> Router:
             await callback.answer()
             return
 
+        started = _started.get(int(user_id))
+        if started is None or (time.monotonic() - started) < WAIT_SECONDS:
+            await _bump(state, "wycnt_toosoon")
+            try:
+                await callback.answer(TOO_SOON, show_alert=True)
+            except Exception:  # noqa: BLE001
+                pass
+            return
+
         try:
             await callback.answer("جاري إرسال الحلقة…")
         except Exception:  # noqa: BLE001
@@ -242,6 +257,12 @@ def build_wy_gate_router(state: Any) -> Router:
         except Exception:  # noqa: BLE001
             first_verify = True
         if first_verify:
+            try:
+                joined = await state.db.get_setting(_joined_key(user_id)) == "1"
+            except Exception:  # noqa: BLE001
+                joined = True
+            if not joined:
+                await _bump(state, "wycnt_cheat")
             await _bump(state, "wycnt_verify")
         await mark_verified(state, user_id)
 
