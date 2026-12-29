@@ -25,7 +25,6 @@ JOIN_BUTTON = "انضم للبوت"
 GATE_TEXT_2 = "بعد انضمامك، تحقق من الزر أدناه لتصلك الحلقة"
 VERIFY_BUTTON = "تحقق من انضمامي"
 TOO_SOON = "ما لقينا انضمامك - اضغط زر انضم للبوت وتحقق مرة ثانية"
-WAIT_SECONDS = 15.0
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
@@ -194,7 +193,7 @@ def build_wy_gate_router(state: Any) -> Router:
                 f"• ضغطوا «انضم للبوت»: {joins}\n"
                 f"• تحققوا ووصلتهم الحلقة: {verifies}\n"
                 f"• تحققوا بدون ضغط «انضم للبوت» (تحايل): {cheats}\n"
-                f"• ضغطوا «تحقق» قبل المهلة: {early}"
+                f"• ضغطوا «تحقق» قبل ضغط «انضم للبوت»: {early}"
             )
         else:
             await message.answer("استعمل /gate on أو /gate off أو /gate stats")
@@ -235,8 +234,11 @@ def build_wy_gate_router(state: Any) -> Router:
             await callback.answer()
             return
 
-        started = _started.get(int(user_id))
-        if started is None or (time.monotonic() - started) < WAIT_SECONDS:
+        try:
+            joined = await state.db.get_setting(_joined_key(user_id)) == "1"
+        except Exception:  # noqa: BLE001
+            joined = True
+        if not joined:
             await _bump(state, "wycnt_toosoon")
             try:
                 await callback.answer(TOO_SOON, show_alert=True)
@@ -254,12 +256,6 @@ def build_wy_gate_router(state: Any) -> Router:
         except Exception:  # noqa: BLE001
             first_verify = True
         if first_verify:
-            try:
-                joined = await state.db.get_setting(_joined_key(user_id)) == "1"
-            except Exception:  # noqa: BLE001
-                joined = True
-            if not joined:
-                await _bump(state, "wycnt_cheat")
             await _bump(state, "wycnt_verify")
         await mark_verified(state, user_id)
 
