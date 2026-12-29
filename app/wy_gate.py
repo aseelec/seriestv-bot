@@ -185,15 +185,13 @@ def build_wy_gate_router(state: Any) -> Router:
             shown = await _get_int(state, "wycnt_shown")
             joins = await _get_int(state, "wycnt_join")
             verifies = await _get_int(state, "wycnt_verify")
-            cheats = await _get_int(state, "wycnt_cheat")
-            early = await _get_int(state, "wycnt_toosoon")
+            failed = await _get_int(state, "wycnt_toosoon")
             await message.answer(
                 "📊 إحصاءات شرط الانضمام:\n"
                 f"• مرات ظهور الشرط: {shown}\n"
-                f"• ضغطوا «انضم للبوت»: {joins}\n"
-                f"• تحققوا ووصلتهم الحلقة: {verifies}\n"
-                f"• تحققوا بدون ضغط «انضم للبوت» (تحايل): {cheats}\n"
-                f"• ضغطوا «تحقق» قبل ضغط «انضم للبوت»: {early}"
+                f"• مرات الضغط على انضم للبوت: {joins}\n"
+                f"• مرات التحققات الناجحة: {verifies}\n"
+                f"• مرات التحققات الفاشلة: {failed}"
             )
         else:
             await message.answer("استعمل /gate on أو /gate off أو /gate stats")
