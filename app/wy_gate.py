@@ -78,7 +78,7 @@ _gate_messages: dict[int, tuple[int, int, int]] = {}
 
 def _join_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=JOIN_BUTTON, callback_data="wyjoin")]]
+        inline_keyboard=[[InlineKeyboardButton(text=JOIN_BUTTON, url=WY_JOIN_URL)]]
     )
 
 
@@ -235,14 +235,11 @@ def build_wy_gate_router(state: Any) -> Router:
         try:
             joined = await state.db.get_setting(_joined_key(user_id)) == "1"
         except Exception:  # noqa: BLE001
-            joined = True
+            joined = False
         if not joined:
+            # The join button is a plain URL button now, so a tap is not seen:
+            # accept the verify and count the miss instead of blocking the user.
             await _bump(state, "wycnt_toosoon")
-            try:
-                await callback.answer(TOO_SOON, show_alert=True)
-            except Exception:  # noqa: BLE001
-                pass
-            return
 
         try:
             await callback.answer("جاري إرسال الحلقة…")
