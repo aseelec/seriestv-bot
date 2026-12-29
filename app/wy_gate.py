@@ -29,6 +29,20 @@ WAIT_SECONDS = 15.0
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
+async def _get_int(state: Any, key: str) -> int:
+    try:
+        return int(await state.db.get_setting(key) or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+async def _bump(state: Any, key: str) -> None:
+    try:
+        await state.db.set_setting(key, str(await _get_int(state, key) + 1))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _gate_key() -> str:
     return "wyay_gate"
 
@@ -93,6 +107,7 @@ async def show_gate(state: Any, user_id: int, message: Message, episode_id: int)
         )
     except Exception:  # noqa: BLE001
         pass
+    await _bump(state, "wycnt_shown")
 
 
 class WyGateMiddleware(BaseMiddleware):
@@ -164,8 +179,26 @@ def build_wy_gate_router(state: Any) -> Router:
         elif arg == "off":
             await state.db.set_setting(_gate_key(), "0")
             await message.answer("شرط الانضمام متوقف")
+        elif arg == "stats":
+            shown = await _get_int(state, "wycnt_shown")
+            ok = await _get_int(state, "wycnt_ok")
+            failed = await _get_int(state, "wycnt_fail")
+            b5 = await _get_int(state, "wycnt_f5")
+            b10 = await _get_int(state, "wycnt_f10")
+            b12 = await _get_int(state, "wycnt_f12")
+            b15 = await _get_int(state, "wycnt_f15")
+            await message.answer(
+                "📊 إحصاءات شرط الانضمام\n"
+                f"• مرات ظهور الشرط: {shown}\n"
+                f"• تحقق ناجح: {ok}\n"
+                f"• تحققات فاشلة: {failed}\n"
+                f"‒ في أول 5 ثواني: {b5}\n"
+                f"‒ في أول 10 ثواني: {b10}\n"
+                f"‒ قبل 12 ثانية: {b12}\n"
+                f"‒ قبل 15 ثانية: {b15}"
+            )
         else:
-            await message.answer("استعمل /gate on أو /gate off")
+            await message.answer("استعمل /gate on أو /gate off أو /gate stats")
 
     @router.callback_query(F.data.startswith("wyok:"))
     async def cb_verify(callback: CallbackQuery) -> None:
@@ -180,7 +213,17 @@ def build_wy_gate_router(state: Any) -> Router:
             return
 
         started = _started.get(int(user_id))
-        if started is None or (time.monotonic() - started) < WAIT_SECONDS:
+        elapsed = None if started is None else (time.monotonic() - started)
+        if elapsed is None or elapsed < WAIT_SECONDS:
+            await _bump(state, "wycnt_fail")
+            if elapsed is None or elapsed < 5:
+                await _bump(state, "wycnt_f5")
+            elif elapsed < 10:
+                await _bump(state, "wycnt_f10")
+            elif elapsed < 12:
+                await _bump(state, "wycnt_f12")
+            else:
+                await _bump(state, "wycnt_f15")
             try:
                 await callback.answer(TOO_SOON, show_alert=True)
             except Exception:  # noqa: BLE001
@@ -192,6 +235,12 @@ def build_wy_gate_router(state: Any) -> Router:
         except Exception:  # noqa: BLE001
             pass
 
+        try:
+            first_verify = await state.db.get_setting(_verified_key(user_id)) != "1"
+        except Exception:  # noqa: BLE001
+            first_verify = True
+        if first_verify or user_id in state.settings.admin_ids:
+            await _bump(state, "wycnt_ok")
         if user_id not in state.settings.admin_ids:
             await mark_verified(state, user_id)
 
