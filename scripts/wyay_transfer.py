@@ -93,6 +93,43 @@ async def fresh_card(client, entity, series):
     return None
 
 
+def is_gate(msg) -> bool:
+    ts = texts(msg) if msg is not None else []
+    return any(("تحقق" in t) or ("الإعلان" in t) for t in ts)
+
+
+async def pass_gate(client, entity, card):
+    """Wyay's ad gate: watch the ad (press once or twice), then verify."""
+    for _round in range(4):
+        if card is None:
+            return card
+        if not is_gate(card):
+            return card
+        ad = data_for(card, "مشاهدة الإعلان")
+        if ad:
+            print("gate: press ad", flush=True)
+            card = await press(client, entity, card.id, ad)
+            await asyncio.sleep(12)
+            # the bot may ask for a second press of the ad button
+            second = data_for(card, "مشاهدة الإعلان")
+            if second:
+                print("gate: press ad again", flush=True)
+                card = await press(client, entity, card.id, second)
+            await asyncio.sleep(25)
+            for m in await client.get_messages(entity, limit=5):
+                if buttons(m) and not is_gate(m):
+                    return m
+        verify = data_for(card, "تحقق")
+        if verify:
+            print("gate: press verify", flush=True)
+            card = await press(client, entity, card.id, verify)
+            await asyncio.sleep(5)
+        for m in await client.get_messages(entity, limit=5):
+            if buttons(m) and not is_gate(m):
+                return m
+    return card
+
+
 async def wait_video(client, entity, marker: int):
     for _ in range(12):
         await asyncio.sleep(4)
@@ -128,6 +165,8 @@ async def main() -> None:
             print("no card after /start", flush=True)
             return
         print("page starts with", texts(card)[:5], flush=True)
+        card = await pass_gate(client, entity, card)
+        print("after gate ->", texts(card)[:4] if card else None, flush=True)
         done = 0
         failed = []
         processed = 0
@@ -137,6 +176,10 @@ async def main() -> None:
                 break
             found = False
             for _attempt in range(10):
+                if card is not None and is_gate(card):
+                    card = await pass_gate(client, entity, card)
+                    print("after gate ->", texts(card)[:4] if card else None, flush=True)
+                    continue
                 if card is not None and str(ep) in texts(card):
                     found = True
                     break
@@ -149,6 +192,8 @@ async def main() -> None:
                 print("fresh card ->", texts(card)[:3] if card else None, flush=True)
                 if card is None:
                     break
+                if is_gate(card):
+                    card = await pass_gate(client, entity, card)
             if not found:
                 print("ep", ep, "not on any page", flush=True)
                 failed.extend(f"{ep}:{q}" for q in quals)
