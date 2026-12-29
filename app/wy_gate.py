@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from aiogram import BaseMiddleware, F, Router
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -26,7 +27,7 @@ VERIFY_BUTTON = "تحقق من انضمامي"
 TOO_SOON = (
     "ما لقينا انضمامك — ادخل بوت الدعم واضغط start وبعدين ارجع اضغط تحقق"
 )
-WAIT_SECONDS = 12.0
+WAIT_SECONDS = 15.0
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
@@ -57,6 +58,7 @@ async def mark_verified(state: Any, user_id: int) -> None:
 
 
 _started: dict[int, float] = {}
+_gate_messages: dict[int, tuple[int, int, int]] = {}
 
 
 def _join_keyboard() -> InlineKeyboardMarkup:
@@ -79,10 +81,20 @@ def _verify_keyboard(episode_id: int) -> InlineKeyboardMarkup:
 
 async def show_gate(state: Any, user_id: int, message: Message, episode_id: int) -> None:
     _started[int(user_id)] = time.monotonic()
-    await message.answer(GATE_TEXT_1, reply_markup=_join_keyboard(), link_preview_options=NO_PREVIEW)
-    await message.answer(
+    first = await message.answer(
+        GATE_TEXT_1, reply_markup=_join_keyboard(), link_preview_options=NO_PREVIEW
+    )
+    second = await message.answer(
         GATE_TEXT_2, reply_markup=_verify_keyboard(episode_id), link_preview_options=NO_PREVIEW
     )
+    try:
+        _gate_messages[int(user_id)] = (
+            int(first.chat.id),
+            int(first.message_id),
+            int(second.message_id),
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class WyGateMiddleware(BaseMiddleware):
@@ -124,6 +136,18 @@ class WyGateMiddleware(BaseMiddleware):
                             )
                         return
         return await handler(event, data)
+
+
+async def _delete_gate_messages(state: Any, user_id: int) -> None:
+    saved = _gate_messages.pop(int(user_id), None)
+    if not saved:
+        return
+    chat_id, first_id, second_id = saved
+    for message_id in (first_id, second_id):
+        try:
+            await state.bot.delete_message(chat_id=chat_id, message_id=message_id)
+        except TelegramAPIError:
+            pass
 
 
 def build_wy_gate_router(state: Any) -> Router:
@@ -184,6 +208,7 @@ def build_wy_gate_router(state: Any) -> Router:
             await callback.message.answer("ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.")
             return
         if result.ok:
+            await _delete_gate_messages(state, user_id)
             await callback.message.answer(
                 "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية"
             )
