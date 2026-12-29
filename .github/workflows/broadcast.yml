@@ -64,7 +64,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           LIMIT: ${{ inputs.limit }}
           BOT_API_BASE: "http://127.0.0.1:8081"
-          DELAY_SECONDS: "0.05"
+          DELAY_SECONDS: "0.35"
         run: python scripts/broadcast.py
 
       - name: Stop local Bot API server
