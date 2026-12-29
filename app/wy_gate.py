@@ -233,15 +233,6 @@ def build_wy_gate_router(state: Any) -> Router:
             return
 
         try:
-            joined = await state.db.get_setting(_joined_key(user_id)) == "1"
-        except Exception:  # noqa: BLE001
-            joined = False
-        if not joined:
-            # The join button is a plain URL button now, so a tap is not seen:
-            # accept the verify and count the miss instead of blocking the user.
-            await _bump(state, "wycnt_toosoon")
-
-        try:
             await callback.answer("جاري إرسال الحلقة…")
         except Exception:  # noqa: BLE001
             pass
