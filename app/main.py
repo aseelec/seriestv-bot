@@ -25,6 +25,7 @@ from .handlers.support import build_support_router
 from .handlers.user import build_user_router
 from .scheduler import cleanup_expired, scheduler_loop
 from .state import AppState
+from .wy_gate import WyGateMiddleware, build_wy_gate_router
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ ADMIN_COMMANDS = [
     BotCommand(command="cleanup", description="حذف الحلقات المنتهية"),
     BotCommand(command="stats", description="إحصاءات البوت والإعلانات"),
     BotCommand(command="support", description="رسائل الدعم الجديدة"),
+    BotCommand(command="gate", description="شرط الانضمام on/off"),
     BotCommand(command="admin", description="أوامر الإدارة"),
     BotCommand(command="id", description="معرفاتك"),
 ]
@@ -55,6 +57,8 @@ def build_dispatcher(state: AppState) -> Dispatcher:
     private_only = PrivateChatsOnly()
     dp.message.outer_middleware(private_only)
     dp.callback_query.outer_middleware(private_only)
+    dp.callback_query.middleware.register(WyGateMiddleware(state))
+    dp.include_router(build_wy_gate_router(state))
     dp.include_router(build_support_router(state))
     dp.include_router(build_posters_router(state))
     dp.include_router(build_admin_tag_router(state))
