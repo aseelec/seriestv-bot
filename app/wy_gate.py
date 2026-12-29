@@ -24,9 +24,7 @@ GATE_TEXT_1 = (
 JOIN_BUTTON = "انضم للبوت"
 GATE_TEXT_2 = "بعد انضمامك، تحقق من الزر أدناه لتصلك الحلقة"
 VERIFY_BUTTON = "تحقق من انضمامي"
-TOO_SOON = (
-    "ما لقينا انضمامك — ادخل بوت الدعم واضغط start وبعدين ارجع اضغط تحقق"
-)
+TOO_SOON = "ما لقينا انضمامك - اضغط زر انضم للبوت وتحقق مرة ثانية"
 WAIT_SECONDS = 15.0
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
