@@ -16,14 +16,17 @@ from .delivery import deliver_episode
 
 WY_JOIN_URL = "https://t.me/wyayai?start=ref_7368691536"
 
-GATE_TEXT_1 = "اضغط \"انضم للبوت\" في الأسفل 👇 ومستصلك الحلقة فورًا ✅"
+GATE_TEXT_1 = (
+    "الحلقة مقفولة 🔒\n\n"
+    "اضغط \"انضم للبوت\" في الأسفل 👇 وستصلك الحلقة فورًا ✅"
+)
 JOIN_BUTTON = "انضم للبوت"
 GATE_TEXT_2 = "بعد انضمامك، تحقق من الزر أدناه لتصلك الحلقة"
 VERIFY_BUTTON = "تحقق من انضمامي"
 TOO_SOON = (
     "ما لقينا انضمامك — ادخل بوت الدعم واضغط start وبعدين ارجع اضغط تحقق"
 )
-WAIT_SECONDS = 10.0
+WAIT_SECONDS = 12.0
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
