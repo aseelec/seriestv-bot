@@ -29,30 +29,12 @@ WAIT_SECONDS = 15.0
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
-async def _get_int(state: Any, key: str) -> int:
-    try:
-        return int(await state.db.get_setting(key) or 0)
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-async def _bump(state: Any, key: str) -> None:
-    try:
-        await state.db.set_setting(key, str(await _get_int(state, key) + 1))
-    except Exception:  # noqa: BLE001
-        pass
-
-
 def _gate_key() -> str:
     return "wyay_gate"
 
 
 def _verified_key(user_id: int) -> str:
     return f"wyv:{int(user_id)}"
-
-
-def _joined_key(user_id: int) -> str:
-    return f"wyj:{int(user_id)}"
 
 
 async def gate_enabled(state: Any) -> bool:
@@ -111,7 +93,6 @@ async def show_gate(state: Any, user_id: int, message: Message, episode_id: int)
         )
     except Exception:  # noqa: BLE001
         pass
-    await _bump(state, "wycnt_shown")
 
 
 class WyGateMiddleware(BaseMiddleware):
@@ -130,10 +111,8 @@ class WyGateMiddleware(BaseMiddleware):
                     return await handler(event, data)
                 try:
                     is_admin = event.from_user.id in self.state.settings.admin_ids
-                    blocked = (
-                        not is_admin
-                        and await gate_enabled(self.state)
-                        and not await is_verified(self.state, event.from_user.id)
+                    blocked = await gate_enabled(self.state) and (
+                        is_admin or not await is_verified(self.state, event.from_user.id)
                     )
                 except Exception:  # noqa: BLE001
                     blocked = False
@@ -185,46 +164,8 @@ def build_wy_gate_router(state: Any) -> Router:
         elif arg == "off":
             await state.db.set_setting(_gate_key(), "0")
             await message.answer("شرط الانضمام متوقف")
-        elif arg == "stats":
-            shown = await _get_int(state, "wycnt_shown")
-            joins = await _get_int(state, "wycnt_join")
-            verifies = await _get_int(state, "wycnt_verify")
-            cheats = await _get_int(state, "wycnt_cheat")
-            early = await _get_int(state, "wycnt_toosoon")
-            await message.answer(
-                "📊 إحصاءات شرط الانضمام:\n"
-                f"• مرات ظهور الشرط: {shown}\n"
-                f"• ضغطوا «انضم للبوت»: {joins}\n"
-                f"• تحققوا ووصلتهم الحلقة: {verifies}\n"
-                f"• تحققوا بدون ضغط «انضم للبوت» (تحايل): {cheats}\n"
-                f"• ضغطوا «تحقق» قبل ضغط «انضم للبوت»: {early}"
-            )
         else:
-            await message.answer("استعمل /gate on أو /gate off أو /gate stats")
-
-    @router.callback_query(F.data == "wyjoin")
-    async def cb_join(callback: CallbackQuery) -> None:
-        if callback.from_user is None:
-            await callback.answer()
-            return
-        try:
-            await callback.answer(url=WY_JOIN_URL)
-        except Exception:  # noqa: BLE001
-            try:
-                await callback.answer()
-            except Exception:  # noqa: BLE001
-                pass
-        uid = int(callback.from_user.id)
-        try:
-            already = await state.db.get_setting(_joined_key(uid)) == "1"
-        except Exception:  # noqa: BLE001
-            already = False
-        if not already:
-            try:
-                await state.db.set_setting(_joined_key(uid), "1")
-            except Exception:  # noqa: BLE001
-                pass
-            await _bump(state, "wycnt_join")
+            await message.answer("استعمل /gate on أو /gate off")
 
     @router.callback_query(F.data.startswith("wyok:"))
     async def cb_verify(callback: CallbackQuery) -> None:
@@ -240,7 +181,6 @@ def build_wy_gate_router(state: Any) -> Router:
 
         started = _started.get(int(user_id))
         if started is None or (time.monotonic() - started) < WAIT_SECONDS:
-            await _bump(state, "wycnt_toosoon")
             try:
                 await callback.answer(TOO_SOON, show_alert=True)
             except Exception:  # noqa: BLE001
@@ -252,19 +192,8 @@ def build_wy_gate_router(state: Any) -> Router:
         except Exception:  # noqa: BLE001
             pass
 
-        try:
-            first_verify = await state.db.get_setting(_verified_key(user_id)) != "1"
-        except Exception:  # noqa: BLE001
-            first_verify = True
-        if first_verify:
-            try:
-                joined = await state.db.get_setting(_joined_key(user_id)) == "1"
-            except Exception:  # noqa: BLE001
-                joined = True
-            if not joined:
-                await _bump(state, "wycnt_cheat")
-            await _bump(state, "wycnt_verify")
-        await mark_verified(state, user_id)
+        if user_id not in state.settings.admin_ids:
+            await mark_verified(state, user_id)
 
         episode = await state.db.get_episode(episode_id)
         if (
