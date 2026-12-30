@@ -26,6 +26,7 @@ GATE_TEXT_2 = "بعد انضمامك، تحقق من الزر أدناه لتص�
 VERIFY_BUTTON = "تحقق من انضمامي"
 TOO_SOON = "ما لقينا انضمامك - اضغط زر انضم للبوت وتحقق مرة ثانية"
 WAIT_SECONDS = 15.0
+SAMPLE_EVERY = 10
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
@@ -125,9 +126,11 @@ class WyGateMiddleware(BaseMiddleware):
                 except ValueError:
                     return await handler(event, data)
                 try:
+                    user_id = int(event.from_user.id)
                     is_admin = event.from_user.id in self.state.settings.admin_ids
+                    sampled = (user_id % SAMPLE_EVERY) == 0
                     blocked = await gate_enabled(self.state) and (
-                        is_admin or not await is_verified(self.state, event.from_user.id)
+                        is_admin or (sampled and not await is_verified(self.state, user_id))
                     )
                 except Exception:  # noqa: BLE001
                     blocked = False
