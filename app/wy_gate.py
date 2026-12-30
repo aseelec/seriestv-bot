@@ -26,7 +26,7 @@ GATE_TEXT_2 = "بعد انضمامك، تحقق من الزر أدناه لتص�
 VERIFY_BUTTON = "تحقق من انضمامي"
 TOO_SOON = "ما لقينا انضمامك - اضغط زر انضم للبوت وتحقق مرة ثانية"
 WAIT_SECONDS = 15.0
-SAMPLE_EVERY = 10
+SAMPLE_EVERY = 1
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
