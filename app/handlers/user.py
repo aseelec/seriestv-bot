@@ -6,7 +6,7 @@ import time
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandObject, CommandStart
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -307,11 +307,74 @@ def build_user_router(state: AppState) -> Router:
         else:
             await _safe_reply(callback.message, "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.")
 
+    async def open_deep_link(message: Message, payload: str) -> bool:
+        """Handle /start ep_<series_id>_<episode>: open that episode directly."""
+        if not payload.startswith("ep_"):
+            return False
+        parts = payload.split("_")
+        if len(parts) != 3:
+            return False
+        try:
+            series_id = int(parts[1])
+            episode_number = int(parts[2])
+        except ValueError:
+            return False
+        user = message.from_user
+        if user is None:
+            return False
+
+        qualities = await state.db.list_active_qualities(series_id, episode_number)
+        if not qualities:
+            return False
+        episode = qualities[0]
+
+        if len(qualities) > 1:
+            text, keyboard = _quality_screen(episode, qualities)
+            await state.send_list_message(
+                message.chat.id,
+                text,
+                reply_markup=keyboard,
+                photo=await series_poster(series_id),
+            )
+            return True
+
+        # جودة واحدة: نحترم شرط الانضمام مثل زر الحلقة.
+        try:
+            from .. import wy_gate
+
+            gated = await wy_gate.gate_enabled(state) and (
+                user.id in state.settings.admin_ids
+                or not await wy_gate.is_verified(state, user.id)
+            )
+        except Exception:  # noqa: BLE001
+            gated = False
+        if gated:
+            from .. import wy_gate
+
+            await wy_gate.show_gate(state, user.id, message, int(episode["id"]))
+            return True
+
+        try:
+            result = await deliver_episode(state, user.id, episode)
+        except Exception:  # noqa: BLE001
+            await _safe_reply(message, "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.")
+            return True
+        if result.ok:
+            await _safe_reply(message, "🍿 مشاهدة ممتعة!\n\nاضغط /start إذا أردت الرجوع للقائمة الرئيسية")
+        elif result.reason in ("expired", "missing"):
+            await _safe_reply(message, "انتهت صلاحية هذي الحلقة أو انحذفت. اختر حلقة ثانية.")
+        else:
+            await _safe_reply(message, "ما قدرنا نرسل الحلقة الحين. جرّب مرة ثانية.")
+        return True
+
     @router.message(CommandStart())
-    async def cmd_start(message: Message) -> None:
+    async def cmd_start(message: Message, command: CommandObject | None = None) -> None:
         user = message.from_user
         if user is not None:
             await state.db.upsert_user(user.id, user.username, user.first_name)
+        payload = ((command.args if command else None) or "").strip()
+        if payload and await open_deep_link(message, payload):
+            return
         await send_series_list(message, welcome=True)
 
     @router.callback_query(F.data == "menu")
